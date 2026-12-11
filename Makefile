@@ -22,6 +22,8 @@ PKG_VERSION:=$(strip $(shell cat $(CURDIR)/VERSION))
 LUCI_DEPENDS:=+luci-base
 LUCI_PKGARCH:=all
 # Else luci.mk claims MAINTAINER "OpenWrt LuCI community" and URL openwrt/luci.
+PKG_MAINTAINER:=Neodrics Technologies <https://neodrics.com>
+LUCI_URL:=https://neodrics.com
 
 # CSS ships verbatim: luci.mk's csstidy mangles :has(), color-mix() and nested calc(). build-css.sh
 # minifies.

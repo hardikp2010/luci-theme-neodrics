@@ -1,5 +1,7 @@
 Neodrics, a theme for OpenWrt's LuCI web interface. Apache License 2.0, see LICENSE.
 
+Made by Neodrics Technologies, https://neodrics.com
+
 This project is a fork. Most of it was written by others, under the same license:
 
   Footstrap (luci-theme-footstrap), by Ivan Kvashonkin and contributors
@@ -19,3 +21,7 @@ Design reference, with thanks:
     and the colour values follow its design. The code and the icons here were written new.
 
 Ideas for what Home should tell came from the dashboards of OPNsense and pfSense. No code of theirs is used.
+
+Design review: apple-design-skill, by Peilin Wu and contributors, MIT License
+    https://github.com/dickwu/apple-design-skill
+    Used as a checklist for text size, touch size, contrast and the order of Home. Nothing from it is included.

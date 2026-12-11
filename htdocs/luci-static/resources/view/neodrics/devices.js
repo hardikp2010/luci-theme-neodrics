@@ -15,7 +15,8 @@ return view.extend({
 		const refresh = () => net.fetchAll().then((next) => { data = next; list.update(next); });
 		const list = devices.create({ onChange: refresh });
 		list.update(data);
-		const wanted = decodeURIComponent(location.hash.slice(1));
+		let wanted = '';
+		try { wanted = decodeURIComponent(location.hash.slice(1)); } catch (e) { /* not one of our links */ }
 		if (data.networks.some((n) => n.id == wanted) || data.routers.some((b) => 'r:' + b.key == wanted))
 			list.filter(wanted);
 		poll.add(refresh, 5);

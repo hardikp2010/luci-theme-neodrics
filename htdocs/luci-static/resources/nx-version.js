@@ -9,6 +9,7 @@ const FS_VERSION = '0.0.0-dev';
 function isReal() { return ((/^\d+\.\d+/).test(FS_VERSION)) && !((/-dev$/).test(FS_VERSION)); }
 
 return baseclass.extend({
-	REPO_URL: 'https://github.com/VizzleTF/luci-theme-footstrap',
+	REPO_URL: 'https://github.com/hardikp2010/luci-theme-neodrics',
+	MAKER: 'Neodrics Technologies', MAKER_URL: 'https://neodrics.com',
 	label: () => (isReal() ? ('Neodrics v' + FS_VERSION) : 'Neodrics (dev)')
 });

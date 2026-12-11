@@ -21,3 +21,25 @@ config rule
 	option src 'wan'
 	option proto 'icmp'
 	option target 'ACCEPT'
+config zone
+	option name 'home'
+	list network 'home'
+	option input 'REJECT'
+	option forward 'REJECT'
+config zone
+	option name 'servers'
+	list network 'servers'
+	option input 'REJECT'
+	option forward 'REJECT'
+config forwarding
+	option src 'office'
+	option dest 'wan'
+config forwarding
+	option src 'office'
+	option dest 'servers'
+config forwarding
+	option src 'home'
+	option dest 'wan'
+config forwarding
+	option src 'servers'
+	option dest 'wan'

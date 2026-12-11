@@ -36,6 +36,6 @@ OUT=dist/$NAME-$VER.apk
 # As root of a private namespace, so that every file in the package belongs to root.
 unshare --map-root-user $APK mkpkg --info "name:$NAME" --info "version:$VER" --info "arch:noarch" --info "license:Apache-2.0" \
 	--info "description:Neodrics theme for OpenWrt, based on Footstrap: live Home page, devices, security check, tools" \
-	--info "origin:$NAME" --info "depends:libc luci-base" \
+	--info "maintainer:Neodrics Technologies" --info "url:https://neodrics.com" --info "origin:$NAME" --info "depends:libc luci-base" \
 	$(for s in post-install post-upgrade pre-deinstall post-deinstall; do echo --script $s:$W/$s; done) --files $F --output $OUT
 ( cd dist && sha256sum $NAME-$VER.apk > $NAME-$VER.apk.sha256 ); ls -l $OUT

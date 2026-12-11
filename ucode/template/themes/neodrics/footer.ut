@@ -20,6 +20,7 @@
 						/
 						<a href="{{ entityencode(version.disturl ?? '#', true) }}" target="_blank" rel="noreferrer">
 							{{ entityencode(version.distname, true) }} {{ entityencode(version.distversion, true) }} ({{ entityencode(version.distrevision, true) }})</a>
+						/ Theme by <a href="https://neodrics.com" target="_blank" rel="noreferrer noopener">Neodrics Technologies</a>
 						{% if (lua_active): %}
 							/ {{ _('Lua compatibility mode active') }}
 						{% endif %}

@@ -1,10 +1,12 @@
 # Neodrics
 
+Made by [Neodrics Technologies](https://neodrics.com).
+
 A theme for the OpenWrt web interface, built on [Footstrap](https://github.com/VizzleTF/luci-theme-footstrap).
 It shows your whole network on one map: the box of your provider, this router, its networks, the other
 routers behind it, and every device. The look follows [Carbon](https://github.com/mrjoechen/luci-theme-carbon).
 
-![Home in light mode, the network map in dark mode, and Home on a phone](docs/home.png)
+![The Home page with made-up example data](docs/home.png)
 
 ## What it adds
 
@@ -14,7 +16,10 @@ routers behind it, and every device. The look follows [Carbon](https://github.co
 - **Devices** page: name, network, address, Wi-Fi signal or cable port, which router it is on, data used
   (with nlbwmon). Search, sort, your own names, save as a file.
 - **Wi-Fi health**: how busy each channel is, weak devices, weak links between routers, and what to do.
-- **Security check**: router login closed to the internet, open port forwards, weak Wi-Fi, UPnP, new devices.
+- **What needs a look comes first**: warnings and new devices are named at the top of Home, one click from their card.
+- **Who can reach what**: the map says for each network whether it can reach the internet, other networks and the
+  router's settings, read from the firewall zones.
+- **Security check**: router login closed to the internet, open ports (forwards and firewall rules), a page without encryption, weak Wi-Fi, UPnP, new devices. It names every open port and where it leads.
 - **Live traffic**, **connection quality**, gauges for the router itself, services.
 - **Tools**: ad blocker, wake a computer, data use, terminal. Each works once its add-on is installed.
 - **Simple and Pro menu.** Simple is a short list you can change; Pro is everything.
@@ -32,6 +37,7 @@ Everything from Footstrap stays: palettes, menu on top or at the side, search (p
 | Short and full menu | yes | yes | no | no |
 | Security check, new device notice | yes | no | no | no |
 | Channel load and Wi-Fi advice | yes | no | no | no |
+| What each network may reach | yes | no | no | no |
 | Own names for devices | yes | no | no | no |
 | Colour palettes, wallpaper, density | yes | no | yes | no |
 | Recognises device brands, own logo, language switch | no | yes | no | no |
@@ -49,7 +55,7 @@ OpenWrt 25.12 or newer, any router model. Every card is optional: if a router ca
 Download the `.apk` file from the releases page, copy it to the router's `/tmp`, then:
 
 ```sh
-apk add --allow-untrusted /tmp/luci-theme-neodrics-0.2.0.apk
+apk add --allow-untrusted /tmp/luci-theme-neodrics-0.2.1.apk
 ```
 
 `--allow-untrusted` is needed because the file is not signed by OpenWrt. Compare its SHA-256 sum first.
@@ -70,6 +76,12 @@ Optional add-ons: `luci-app-adblock`, `luci-app-wol`, `luci-app-nlbwmon`, `luci-
 - They run `ping` to 1.1.1.1 (then 8.8.8.8) every 30 seconds while open, and two commands that list neighbours.
 - Names that devices give themselves are shown as plain text. A test proves it.
 
+## Speed
+
+Measured in Chrome with the test router. With the processor slowed down six times, as on an old phone, Home opens in
+about 2 seconds and keeps the processor about 7% busy while it stays open; on a laptop under 1 second and about 2%.
+Moving parts are left to the graphics chip, and stop for readers who asked their device for less motion.
+
 ## Try it without a router
 
 ```sh
@@ -87,4 +99,4 @@ Branch `footstrap` holds only the renamed original. To update: check out that br
 
 ## License
 
-Apache 2.0. Credits are in [NOTICE](NOTICE).
+Apache 2.0. Made by [Neodrics Technologies](https://neodrics.com), on the work of Footstrap and LuCI. All credits are in [NOTICE](NOTICE).

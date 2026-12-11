@@ -21,7 +21,7 @@ const PATHS = {
 /* group, path, name, icon. Add-ons are not listed: every one that is installed is put in by itself. */
 const ITEMS = [
 	[ 'net', 'home', _('Home'), 'home' ], [ 'net', 'netmap', _('Network map'), 'netmap' ], [ 'net', 'devices', _('Devices'), 'devices' ],
-	[ 'net', 'network/wireless', _('Wi-Fi'), 'wifi' ], [ 'net', 'network/network', _('Networks and internet'), 'link' ],
+	[ 'net', 'network/wireless', _('Wi-Fi'), 'wifi' ], [ 'net', 'network/network', _('Internet and LAN'), 'link' ],
 	[ 'net', 'network/dhcp', _('Addresses and names'), 'address' ], [ 'net', 'network/firewall', _('Firewall'), 'shield' ],
 	[ 'sys', 'system/package-manager', _('Software'), 'box' ], [ 'sys', 'system/admin', _('Password and access'), 'key' ], [ 'sys', 'system/flash', _('Backup and update'), 'save' ],
 	[ 'sys', 'status/logs', _('Logs'), 'log' ], [ 'sys', 'system/neodrics', _('Theme'), 'paint' ], [ 'sys', 'system/reboot', _('Restart router'), 'power' ]
@@ -57,7 +57,10 @@ let _again = null;
 /* Draws the short menu into #topmenu. False: the full menu has to be drawn. */
 function menu(ul) {
 	drawLevel();
-	if (!vertical() || !simple())
+	const short = vertical() && simple();
+	/* for the styles: the short menu is long, so its collapsed form scrolls (98-soft.css) */
+	document.documentElement.setAttribute('data-nx-menu', short ? 'simple' : 'pro');
+	if (!short)
 		return false;
 	const here = (L.env.dispatchpath || []).slice(1).join('/'), off = hidden(), list = items();
 	GROUPS.forEach(([ id, label ]) => {
@@ -70,7 +73,15 @@ function menu(ul) {
 		});
 	});
 	ul.appendChild(E('li', { 'class': 'nx-menuend' }, [ E('button', { 'type': 'button', 'title': _('Customize menu'), 'click': customize }, [ icon('edit'), E('span', { 'class': 'fs-label' }, [ _('Customize menu') ]) ]) ]));
+	names();
 	return true;
+}
+
+/* Collapsed, the short menu shows icons only and scrolls, which would cut off Footstrap's name bubbles:
+ * there the names come as the browser's own tooltips. */
+function names() {
+	const rail = document.documentElement.hasAttribute('data-rail');
+	document.querySelectorAll('#topmenu > li > a[data-label]').forEach((a) => rail && simple() ? a.setAttribute('title', a.dataset.label) : a.removeAttribute('title'));
 }
 
 function customize() {
@@ -78,7 +89,7 @@ function customize() {
 	const box = (i) => E('label', { 'class': 'nx-check' }, [ E('input', { 'type': 'checkbox', 'data-path': i[1], 'checked': off.includes(i[1]) ? null : '' }), ' ', i[2] ]);
 	const list = items(), body = E('div', { 'class': 'nx-menupick' }, GROUPS.map(([ id, label ]) => [ label, list.filter((i) => i[0] == id) ]).filter((g) => g[1].length)
 		.map(([ label, mine ]) => E('fieldset', {}, [ E('legend', {}, [ label ]), ...mine.map(box) ])));
-	ui.showModal(_('Customize menu'), [ E('p', {}, [ _('Choose what the Simple menu shows. Pro always shows everything. Saved in this browser only.') ]), body, E('div', { 'class': 'right' }, [
+	ui.showModal([ _('Customize menu') ], [ E('p', {}, [ _('Choose what the Simple menu shows. Pro always shows everything. Saved in this browser only.') ]), body, E('div', { 'class': 'right' }, [
 		E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, [ _('Cancel') ]), ' ',
 		E('button', { 'class': 'btn cbi-button cbi-button-positive important', 'click': () => {
 			prefs.lsSet(HIDDEN, JSON.stringify([ ...body.querySelectorAll('input') ].filter((b) => !b.checked).map((b) => b.dataset.path)));
@@ -131,7 +142,7 @@ return baseclass.extend({
 	wire(again) {
 		_again = again;
 		let was = vertical();
-		new MutationObserver(() => { if (vertical() != was) { was = vertical(); again(); } }).observe(document.documentElement, { attributes: true, attributeFilter: [ 'data-sb' ] });
+		new MutationObserver(() => { names(); if (vertical() != was) { was = vertical(); again(); } }).observe(document.documentElement, { attributes: true, attributeFilter: [ 'data-sb', 'data-rail' ] });
 		drawMode();
 	}
 });

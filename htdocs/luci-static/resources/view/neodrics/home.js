@@ -15,6 +15,9 @@ const callWake = rpc.declare({ object: 'luci.wol', method: 'exec', params: [ 'na
 const SAMPLE_SECONDS = 3, SAMPLES = 60;
 const PING_SECONDS = 30, PINGS = 40;
 const LAYOUT_KEY = 'nx-home2';
+/* The side menu has these already; "Change layout" brings the card back. */
+const HIDDEN = [ 'shortcuts' ];
+const OPEN_SHOWN = 8;	/* open ports named in the security check before "and more" */
 
 /* Kept outside the view, so the history survives a visit to another page. */
 const pings = [];
@@ -38,6 +41,8 @@ function readLayout() {
 	let saved = {};
 	try { saved = JSON.parse(localStorage.getItem(LAYOUT_KEY)) || {}; } catch (e) { /* blocked storage: built-in order */ }
 	const all = Object.keys(CARDS);
+	if (!Array.isArray(saved.hidden))
+		saved.hidden = HIDDEN;
 	const order = L.toArray(saved.order).filter((id) => all.includes(id));
 	return { order: order.concat(all.filter((id) => !order.includes(id))), hidden: L.toArray(saved.hidden).filter((id) => all.includes(id)) };
 }
@@ -46,22 +51,18 @@ function saveLayout(layout) {
 	try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); } catch (e) { /* kept for this visit only */ }
 }
 
-/* Does a firewall port list ("22", "80 443", "1-1000", empty for all) include one of these? */
-function portsInclude(list, wanted) {
-	const parts = L.toArray(list).join(' ').split(/[\s,]+/).filter((p) => p);
-	return !parts.length || parts.some((p) => {
-		const [ from, to ] = p.split(/[-:]/).map(Number);
-		return wanted.some((w) => w >= from && w <= (to || from));
-	});
-}
-
 return view.extend({
 	handleSave: null,
 	handleSaveApply: null,
 	handleReset: null,
 
 	load() {
-		return net.start([ 'firewall', 'upnpd', 'luci-wol' ]);
+		/* only settings that exist: asking for a missing one is answered "access denied" and logged as an error */
+		return net.start([ 'firewall' ]).then(() => {
+			uci.unload([ 'upnpd', 'luci-wol' ]);
+			return Promise.all([ net.services()?.miniupnpd ? 'upnpd' : null, net.has('services/wol') ? 'luci-wol' : null ]
+				.filter((name) => name).map((name) => L.resolveDefault(uci.load(name))));
+		});
 	},
 
 	render() {
@@ -79,7 +80,7 @@ return view.extend({
 		this.list = devices.create({ short: true, onChange: refresh, onFilter: (id) => this.topo.select(id) });
 		this.el = {
 			map: E('section', { 'class': 'nx-card nx-full' }, [ E('div', { 'class': 'nx-head' }, [ E('h2', {}, [ _('Network map') ]), E('a', { 'href': L.url('admin/netmap') }, [ _('Show every device') ]) ]), this.topo.node ]),
-			traffic: this.renderTraffic(), router: card(''), wifi: card('nx-wide'), quality: card(''), security: card('nx-security'), devices: this.list.node,
+			traffic: this.renderTraffic(), router: card(''), wifi: card('nx-wide'), quality: card(''), security: card('nx-security nx-wide'), devices: this.list.node,
 			tools: E('section', { 'class': 'nx-tools nx-full', 'aria-label': _('Tools') }), shortcuts: card('nx-wide'), services: card('')
 		};
 		this.hero = E('section', { 'class': 'nx-card nx-hero' });
@@ -133,6 +134,9 @@ return view.extend({
 	arrange() {
 		this.grid.replaceChildren(...this.layout.order.filter((id) => !this.layout.hidden.includes(id)).map((id) => this.el[id]));
 		this.drawPlot();
+		/* its buttons lead only to cards that are shown */
+		this.shown = null;
+		this.renderHero();
 	},
 
 	renderEditor(focus) {
@@ -152,14 +156,14 @@ return view.extend({
 				E('button', { 'type': 'button', 'class': 'btn cbi-button', 'data-key': id + 'up', 'disabled': i ? null : '', 'aria-label': _('Move %s up').format(CARDS[id]), 'click': () => move(i, -1, 'up') }, [ '↑' ]),
 				E('button', { 'type': 'button', 'class': 'btn cbi-button', 'data-key': id + 'down', 'disabled': i < order.length - 1 ? null : '', 'aria-label': _('Move %s down').format(CARDS[id]), 'click': () => move(i, 1, 'down') }, [ '↓' ])
 			]))),
-			E('button', { 'type': 'button', 'class': 'btn cbi-button', 'data-key': 'reset', 'click': () => { this.layout = { order: Object.keys(CARDS), hidden: [] }; apply('reset'); } }, [ _('Back to the standard layout') ]));
+			E('button', { 'type': 'button', 'class': 'btn cbi-button', 'data-key': 'reset', 'click': () => { this.layout = { order: Object.keys(CARDS), hidden: HIDDEN.slice() }; apply('reset'); } }, [ _('Back to the standard layout') ]));
 		if (focus)
 			this.editor.querySelector('[data-key="%s"]'.format(focus))?.focus();
 	},
 
 	renderHero() {
 		const { wan, upstream, accessPoint } = this.data, board = net.board();
-		const delay = pings[pings.length - 1];
+		const delay = pings[pings.length - 1], address = wan?.['ipv4-address']?.[0]?.address;
 		let state, title, text;
 
 		if (!wan?.up)
@@ -170,33 +174,59 @@ return view.extend({
 			[ state, title, text ] = [ 'good', _('Internet is working'), _('Answers in %d ms. Connected for %s.').format(Math.round(delay), net.duration(wan.uptime)) ];
 
 		const facts = [
-			[ accessPoint ? _('Address') : _('Internet address'), wan?.['ipv4-address']?.[0]?.address ],
-			[ _('IPv6'), this.data.ipv6 ],
-			[ upstream ? upstream.name : null, upstream?.ip ],
-			[ _('This router'), location.hostname ]
-		].filter((f) => f[0] && f[1]);
-		const now = JSON.stringify([ title, text, facts ]);
+			/* behind another router the address it gave is not the internet address */
+			[ accessPoint ? _('Address') : upstream && net.isPrivate(address) ? _('Address from %s').format(upstream.name) : _('Internet address'), address, true ],
+			[ _('IPv6'), this.data.ipv6, true ],
+			[ _('Model'), board.model ],
+			[ _('Software'), board.release?.version ? '%s %s'.format(board.release.distribution || 'OpenWrt', board.release.version) : null ]
+		].filter((f) => f[1]);
+		const todo = this.attention();
+		const now = JSON.stringify([ title, text, facts, todo ]);
 		if (this.shown == now)
 			return;
 		/* Only a change of state is read out, not every new delay. */
 		const live = this.state && this.state != state ? 'polite' : 'off';
+		const focus = this.hero.contains(document.activeElement) ? document.activeElement.dataset.key : null;
 		this.state = state;
 		this.shown = now;
 		this.hero.replaceChildren(
-			E('div', { 'class': 'nx-me' }, [ E('span', { 'class': 'nx-tile big' }, [ net.icon('router') ]), E('div', {}, [ E('b', {}, [ board.hostname || 'OpenWrt' ]), E('small', {}, [ [ board.model, board.release?.version ].filter((v) => v).join(', ') ]) ]) ]),
 			E('div', { 'class': 'nx-status ' + state, 'aria-live': live }, [ E('span', { 'class': 'nx-mark', 'aria-hidden': 'true' }, [ state == 'good' ? '✓' : '!' ]), E('div', {}, [ E('h2', {}, [ title ]), E('p', {}, [ text ]) ]) ]),
-			E('dl', { 'class': 'nx-facts' }, facts.flatMap(([ k, v ]) => [ E('dt', {}, [ k ]), E('dd', { 'class': 'nx-mono' }, [ v ]) ])));
+			E('dl', { 'class': 'nx-facts' }, facts.flatMap(([ k, v, mono ]) => [ E('dt', {}, [ k ]), E('dd', { 'class': mono ? 'nx-mono' : '' }, [ v ]) ])),
+			todo.length ? E('ul', { 'class': 'nx-attn', 'aria-label': _('Needs a look') }, todo.map((t) => E('li', { 'class': t.level }, [
+				this.layout.hidden.includes(t.card) ? E('span', {}, [ E('i'), t.text ])
+					: E('button', { 'type': 'button', 'data-key': t.card + t.text, 'click': () => this.show(t.card) }, [ E('i'), t.text ]) ])))
+				: state == 'good' ? E('p', { 'class': 'nx-attn' }, [ _('Nothing needs a look.') ]) : '');
+		if (focus)
+			this.hero.querySelector('[data-key="%s"]'.format(CSS.escape(focus)))?.focus();
+	},
+
+	/* The warnings of all cards in a few words, so that nobody has to scroll to find them. */
+	attention() {
+		const fresh = this.data.devices.filter((d) => d.isNew).length, tips = this.wifiAdvice().length;
+		return [
+			...this.securityChecks().filter((c) => c.level == 'bad' || c.level == 'warn').map((c) => ({ level: c.level, text: c.text, card: 'security' })),
+			fresh ? { level: 'info', text: fresh == 1 ? _('1 new device') : _('%d new devices').format(fresh), card: 'security' } : null,
+			tips ? { level: 'warn', text: tips == 1 ? _('1 Wi-Fi tip') : _('%d Wi-Fi tips').format(tips), card: 'wifi' } : null,
+			...this.routerWarnings().map((text) => ({ level: 'warn', text, card: 'router' }))
+		].filter((t) => t);
+	},
+
+	show(id) {
+		this.el[id].scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+		this.el[id].setAttribute('tabindex', '-1');
+		this.el[id].focus({ preventScroll: true });
 	},
 
 	renderTiles() {
-		const { devices: list, routers, upstream, info, temp } = this.data;
-		const tile = (value, unit, label) => value == null ? '' : E('div', { 'class': 'nx-card' }, [ E('b', {}, [ String(value) ]), unit ? E('small', {}, [ ' ' + unit ]) : '', E('span', {}, [ label ]) ]);
-		const up = info.uptime || 0;
+		const { devices: list, routers, upstream } = this.data, fw = net.firewall(this.data);
+		const tile = (value, label, path) => E(net.has(path) ? 'a' : 'div', { 'class': 'nx-card', 'href': net.has(path) ? L.url('admin', path) : null }, [ E('b', {}, [ String(value) ]), E('span', {}, [ label ]) ]);
+		const online = list.filter((d) => d.online).length, boxes = routers.length + 1 + (upstream ? 1 : 0), open = fw?.outside.length ? fw.count : null;
+		if (this.tiles.contains(document.activeElement))
+			return;
 		this.tiles.replaceChildren(
-			tile(list.filter((d) => d.online).length, null, _('devices connected')),
-			tile(routers.length + 1 + (upstream ? 1 : 0), null, _('routers in the network')),
-			tile(up ? net.duration(up) : null, null, _('since the router started')),
-			tile(temp ? Math.round(temp) : null, '°C', _('temperature')));
+			tile(online, online == 1 ? _('Device connected') : _('Devices connected'), 'devices'),
+			tile(boxes, boxes == 1 ? _('Router in the network') : _('Routers in the network'), 'netmap'),
+			open == null ? '' : tile(open, open == 1 ? _('Opening to the internet') : _('Openings to the internet'), 'network/firewall'));
 	},
 
 	renderTraffic() {
@@ -290,39 +320,53 @@ return view.extend({
 		this.plot.replaceChildren(net.svg('svg', { viewBox: '0 0 %d %d'.format(W, H), width: W, height: H, 'aria-hidden': 'true' }, parts), this.tip);
 	},
 
-	renderRouter() {
+	usage() {
 		const { info, cpu, flows, flowsMax } = this.data;
 		const ratio = (part, whole) => whole ? Math.min(1, Math.max(0, part / whole)) : null;
+		return { cpu, memory: info.memory ? ratio(info.memory.total - (info.memory.available ?? info.memory.free), info.memory.total) : null,
+			disk: info.root ? ratio(info.root.used, info.root.total) : null, load: ratio(flows, flowsMax) };
+	},
+
+	routerWarnings() {
+		const { cpu, memory, disk, load } = this.usage();
+		return [ [ cpu, _('The processor is very busy') ], [ memory, _('Memory is nearly full') ], [ disk, _('Storage is nearly full') ], [ load, _('Very many connections are open') ] ].filter(([ v ]) => v > .9).map((v) => v[1]);
+	},
+
+	renderRouter() {
+		const { info, flows, temp } = this.data, { cpu, memory, disk, load } = this.usage(), high = this.routerWarnings();
 		const R = 15.9155;	/* a circle of length 100 */
 		const ring = (label, used, text) => used == null ? '' : E('div', { 'class': 'nx-ring' + (used > .9 ? ' high' : ''), 'role': 'img', 'aria-label': '%s: %s'.format(label, text) }, [
 			net.svg('svg', { viewBox: '0 0 36 36', 'aria-hidden': 'true' }, [ net.svg('circle', { cx: 18, cy: 18, r: R }), net.svg('circle', { cx: 18, cy: 18, r: R, 'class': 'on', 'stroke-dasharray': '%d 100'.format(Math.max(1, used * 100)), transform: 'rotate(-90 18 18)' }) ]),
 			E('b', {}, [ text ]), E('span', {}, [ label ]) ]);
 		const percent = (v) => '%d%%'.format(v * 100);
-		const memory = info.memory ? ratio(info.memory.total - (info.memory.available ?? info.memory.free), info.memory.total) : null;
-		const disk = info.root ? ratio(info.root.used, info.root.total) : null, load = ratio(flows, flowsMax);
-		const high = [ [ cpu, _('The processor is very busy.') ], [ memory, _('Memory is nearly full.') ], [ disk, _('Storage is nearly full.') ], [ load, _('Very many connections are open.') ] ].filter(([ v ]) => v > .9).map((v) => v[1]);
-		this.el.router.replaceChildren(E('h2', {}, [ _('Router') ]), E('div', { 'class': 'nx-rings' }, [
+		this.el.router.replaceChildren(E('h2', {}, [ _('Router') ]), E('div', { 'class': 'nx-rings' + ([ cpu, memory, disk, load ].filter((v) => v != null).length == 3 ? ' three' : '') }, [
 			ring(_('Processor'), cpu, percent(cpu || 0)), ring(_('Memory'), memory, percent(memory || 0)), ring(_('Storage'), disk, percent(disk || 0)), ring(_('Connections'), load, String(flows || 0)) ]),
-			E('p', { 'class': 'nx-note' }, [ high.join(' ') || _('Plenty of room left.') ]));
+			E('dl', { 'class': 'nx-facts' }, [ [ _('Running for'), info.uptime ? net.duration(info.uptime) : null ], [ _('Temperature'), temp ? '%d °C'.format(Math.round(temp)) : null ],
+				[ _('Memory free'), info.memory ? '%1024.0mB'.format(info.memory.available ?? info.memory.free) : null ] ].filter((f) => f[1]).flatMap(([ k, v ]) => [ E('dt', {}, [ k ]), E('dd', {}, [ v ]) ])),
+			high.length ? E('ul', { 'class': 'nx-checks' }, high.map((t) => E('li', { 'class': 'warn' }, [ E('span', { 'class': 'nx-mark', 'aria-hidden': 'true' }, [ '!' ]), E('span', {}, [ t ]) ]))) : '');
 	},
 
-	/* From the radios' own counters. Nothing here scans or changes the Wi-Fi. */
-	renderWifi() {
-		const { radios, devices: list, routers } = this.data, el = this.el.wifi;
-		el.hidden = !radios.length;
-		if (el.hidden || el.contains(document.activeElement))
-			return;
-		const word = (load) => load < .4 ? _('Quiet') : load < .7 ? _('Busy') : _('Very busy');
+	wifiAdvice() {
+		const { radios, devices: list, routers } = this.data;
 		const far = list.filter((d) => d.wifi?.signal < -76).map((d) => d.name || d.ip || d.mac);
 		const loose = routers.filter((b) => b.links[0]?.signal < -70).map((b) => b.name);
 		const full = radios.filter((r) => r.load >= .7).map((r) => r.band);
-		const advice = [
+		return [
 			loose.length ? _('The Wi-Fi link to %s is not strong. Move it closer, or use a cable.').format(loose.join(', ')) : null,
 			far.length ? _('Weak signal: %s. A closer access point would help.').format(far.join(', ')) : null,
 			full.length ? _('The %s channel is very busy. Neighbours may be using it too; another channel can help.').format(full.join(', ')) : null
 		].filter((t) => t);
+	},
+
+	/* From the radios' own counters. Nothing here scans or changes the Wi-Fi. */
+	renderWifi() {
+		const { radios } = this.data, el = this.el.wifi, advice = this.wifiAdvice();
+		el.hidden = !radios.length;
+		if (el.hidden || (el != document.activeElement && el.contains(document.activeElement)))
+			return;
+		const word = (load) => load < .4 ? _('Quiet') : load < .7 ? _('Busy') : _('Very busy');
 		el.replaceChildren(E('h2', {}, [ _('Wi-Fi health') ]), E('ul', { 'class': 'nx-radios' }, radios.map((r) => E('li', {}, [
-			E('b', {}, [ r.band ]), E('span', {}, [ [ _('channel %d').format(r.channel), r.width ? r.width + ' MHz' : null, r.users == 1 ? _('1 connected') : _('%d connected').format(r.users) ].filter((v) => v).join(', ') ]),
+			E('b', {}, [ r.band ]), E('span', {}, [ [ _('Channel %d').format(r.channel), r.width ? r.width + ' MHz' : null, r.users == 1 ? _('1 connected') : _('%d connected').format(r.users) ].filter((v) => v).join(', ') ]),
 			r.load == null ? '' : E('div', { 'class': 'nx-meter' + (r.load >= .7 ? ' high' : '') }, [ E('div', { 'role': 'progressbar', 'aria-label': _('Channel in use, %s').format(r.band), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(r.load * 100) }, [ E('i', { 'style': 'width:%d%%'.format(Math.max(2, r.load * 100)) }) ]),
 				E('small', {}, [ _('%s, channel in use %d%% of the time').format(word(r.load), r.load * 100) ]) ])
 		]))), advice.length ? E('ul', { 'class': 'nx-checks' }, advice.map((t) => E('li', { 'class': 'warn' }, [ E('span', { 'class': 'nx-mark', 'aria-hidden': 'true' }, [ '!' ]), E('span', {}, [ t ]) ])))
@@ -345,20 +389,45 @@ return view.extend({
 
 	/* Reads the firewall rules and the Wi-Fi encryption; changes nothing. */
 	securityChecks() {
-		const out = [], yes = (v) => v == null || v == '1' || v == 'on' || v == 'true' || v == 'yes';
-		const add = (level, text, path) => out.push({ level, text, path });
-		const zones = uci.sections('firewall', 'zone');
-		const outside = zones.filter((z) => L.toArray(z.network).some((n) => /^wan/.test(n) || n == this.data.wan?.interface)).map((z) => z.name);
+		const out = [], add = (level, text, path, details) => out.push({ level, text, path, details: details || [] });
+		const fw = net.firewall(this.data), { upstream, wan } = this.data, address = wan?.['ipv4-address']?.[0]?.address;
 
-		if (outside.length) {
-			const fromOutside = (s) => yes(s.enabled) && (outside.includes(s.src) || s.src == '*');
-			const admin = zones.some((z) => outside.includes(z.name) && (z.input || uci.get_first('firewall', 'defaults', 'input')) == 'ACCEPT')
-				|| uci.sections('firewall', 'rule').some((r) => fromOutside(r) && !r.dest && r.target == 'ACCEPT'
-					&& /tcp|all|any|^$/.test(L.toArray(r.proto).join(' ')) && portsInclude(r.dest_port, [ 22, 80, 443 ]));
-			add(admin ? 'bad' : 'good', admin ? _('This router can be reached from the internet') : _('Router login is closed to the internet'), 'network/firewall');
-			const open = uci.sections('firewall', 'redirect').filter((r) => fromOutside(r) && r.target != 'SNAT').length;
-			add(open ? 'info' : 'good', open ? (open == 1 ? _('Open to the internet: 1 port forward') : _('Open to the internet: %d port forwards').format(open)) : _('No ports are open to the internet'), 'network/firewall');
+		if (fw && (fw.outside.length || fw.unzoned)) {
+			const off = net.services()?.firewall?.enabled === false, upnpOn = uci.get('upnpd', 'config', 'enabled') == '1';
+			/* "good" only for what is known: not while the firewall is off, or the settings are not the ones in use */
+			const sure = !off && !fw.pending && !fw.unzoned;
+			if (off)
+				add('bad', _('The firewall is switched off'), 'system/startup');
+			if (fw.pending)
+				add('warn', _('Firewall changes are saved but not applied yet. What is open now may differ from this list.'), 'network/firewall');
+			if (fw.unzoned)
+				add('warn', _('The internet connection is in no firewall zone'), 'network/firewall');
+			if (fw.admin)
+				add(fw.adminLimited ? 'warn' : 'bad', fw.adminLimited ? _('This router can be reached from some internet addresses') : _('This router can be reached from the internet'), 'network/firewall');
+			else if (fw.routerPort)
+				add('info', _('A port of this router itself is open to the internet. Check that it is not its login.'), 'network/firewall');
+			else if (sure)
+				add('good', _('Router login is closed to the internet'), 'network/firewall');
+			fw.wide.forEach((name) => add('bad', _('The internet can reach your whole network "%s"').format(name), 'network/firewall'));
+			const parts = [ fw.forwards.length ? (fw.forwards.length == 1 ? _('1 port forward') : _('%d port forwards').format(fw.forwards.length)) : null,
+				fw.open.length ? (fw.open.length == 1 ? _('1 firewall rule') : _('%d firewall rules').format(fw.open.length)) : null ].filter((t) => t);
+			if (parts.length) {
+				add('info', _('Open to the internet: %s').format(parts.join(', ')), 'network/firewall', fw.list);
+				/* Behind another router nothing arrives unless that one passes it on. */
+				if (net.isShared(address))
+					add('info', _('Your provider shares one internet address between customers. Over IPv4, ports opened here cannot be reached from the internet.'), '');
+				else if (upstream && net.isPrivate(address))
+					add('info', _('This router is behind %s. A port opened here must be forwarded there too.').format(upstream.name), '');
+			}
+			else if (sure && !fw.count && !upnpOn)
+				add('good', _('No ports are opened in the firewall settings'), 'network/firewall');
+			if (fw.includes)
+				add('info', _('The firewall also loads rules from a file. They are not checked here.'), 'network/firewall');
 		}
+
+		/* Plain http to this router: what is typed here can be read by others on the same network. */
+		if (!window.isSecureContext)
+			add('info', _('This page is not encrypted. Open the router with https:// to protect your password.'), '');
 
 		const aps = net.radios().filter((r) => !r.bridgeLink && r.info.mode == 'Master' && r.info.ssid);
 		if (aps.length) {
@@ -384,15 +453,17 @@ return view.extend({
 		const fresh = this.data.devices.filter((d) => d.isNew), el = this.el.security;
 		const mark = { good: '✓', info: 'i', warn: '!', bad: '!' }, word = { good: _('OK'), info: _('Note'), warn: _('Warning'), bad: _('Danger') };
 		el.hidden = !checks.length && !fresh.length;
-		if (el.contains(document.activeElement))
+		if (el != document.activeElement && el.contains(document.activeElement))
 			return;
 		el.replaceChildren(E('h2', {}, [ _('Security check') ]),
 			E('p', { 'class': 'nx-note' }, [ bad ? _('%d to look at').format(bad) : _('Nothing to fix') ]),
 			fresh.length ? E('div', { 'class': 'nx-fresh' }, [ E('b', {}, [ fresh.length == 1 ? _('1 new device') : _('%d new devices').format(fresh.length) ]), E('p', {}, [ fresh.map((d) => d.name || d.ip || d.mac).join(', ') ]),
-				E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': (ev) => { ev.target.blur(); net.learn(fresh); fresh.forEach((d) => { d.isNew = false; }); this.renderSecurity(); this.list.update(this.data); } }, [ _('I know them') ]) ]) : '',
+				E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': (ev) => { ev.target.blur(); net.learn(fresh); fresh.forEach((d) => { d.isNew = false; }); this.renderSecurity(); this.renderHero(); this.list.update(this.data); } }, [ _('I know them') ]) ]) : '',
 			E('ul', { 'class': 'nx-checks' }, checks.map((c) => E('li', { 'class': c.level }, [
 				E('span', { 'class': 'nx-mark', 'role': 'img', 'aria-label': word[c.level] }, [ mark[c.level] ]),
-				net.has(c.path) ? E('a', { 'href': L.url('admin', c.path) }, [ c.text ]) : E('span', {}, [ c.text ])
+				E('div', {}, [ c.path && net.has(c.path) ? E('a', { 'href': L.url('admin', c.path) }, [ c.text ]) : E('span', {}, [ c.text ]),
+					c.details.length ? E('ul', { 'class': 'nx-open' }, c.details.slice(0, OPEN_SHOWN).map((d) => E('li', {}, [ E('span', { 'class': 'nx-mono' }, [ d.text ]), d.name ? ' ' + d.name : '' ]))
+						.concat(c.details.length > OPEN_SHOWN ? [ E('li', {}, [ _('and %d more').format(c.details.length - OPEN_SHOWN) ]) ] : [])) : '' ])
 			]))));
 	},
 

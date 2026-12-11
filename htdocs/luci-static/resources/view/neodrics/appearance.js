@@ -642,7 +642,7 @@ function build() {
 			E('li', {}, [ _('Reset to built-in — go back to the look the theme ships with.', 'neodrics') ])
 		]),
 		E('div', { 'class': 'fs-ap-footer' }, [
-			E('div', { 'class': 'fs-ap-verrow' }, [ versionLink ]),
+			E('div', { 'class': 'fs-ap-verrow' }, [ versionLink, E('a', { 'class': 'fs-ap-version', 'href': ver.MAKER_URL, 'target': '_blank', 'rel': 'noreferrer' }, [ 'by ' + ver.MAKER + ', based on Footstrap' ]) ]),
 			missing
 		])
 	]);

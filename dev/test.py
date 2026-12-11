@@ -4,8 +4,9 @@
  2 hostile device and Wi-Fi names are shown as text and never run
  3 Home says so when the internet is down, and still opens when the router's services do not answer
  4 Home, Network map and Devices only read from the router: no Wi-Fi scan, no change of settings
- 5 no page loads anything from outside the router; nothing scrolls sideways on a phone"""
-import asyncio, json, os, random, re, subprocess, sys, tempfile, urllib.request, websockets
+ 5 ui: menu, warnings, map cost, touch sizes, keyboard, large text; access: the rights, with and without login
+ 6 no page loads anything from outside the router; nothing scrolls sideways on a phone"""
+import asyncio, json, os, random, re, subprocess, sys, tempfile, urllib.request, urllib.error, websockets
 HOST = 'http://127.0.0.1:8088'; BASE = HOST + '/cgi-bin/luci/'
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.testrouter', 'root'); PORT = random.randint(20000, 40000)
 fails = []
@@ -57,12 +58,12 @@ async def crawl(pg, paths):
     return res
 
 async def main():
-    proc = subprocess.Popen(['google-chrome', '--headless=new', '--disable-gpu', f'--remote-debugging-port={PORT}', '--user-data-dir=' + tempfile.mkdtemp(), 'about:blank'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    proc = subprocess.Popen(['google-chrome', '--headless=new', '--disable-gpu', '--host-resolver-rules=MAP router.test 127.0.0.1', f'--remote-debugging-port={PORT}', '--user-data-dir=' + tempfile.mkdtemp(), 'about:blank'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for _ in range(60):
             try: tabs = json.load(urllib.request.urlopen(f'http://127.0.0.1:{PORT}/json')); break
             except OSError: await asyncio.sleep(.25)
-        async with websockets.connect(next(t['webSocketDebuggerUrl'] for t in tabs if t['type'] == 'page'), max_size=None) as ws:
+        async with websockets.connect(next(t['webSocketDebuggerUrl'] for t in tabs if t['type'] == 'page'), max_size=None, max_queue=None, ping_interval=None) as ws:
             pg = Page(ws)
             for d in ('Page', 'Runtime', 'Network'): await pg.cmd(d + '.enable')
             await pg.cmd('Network.setCacheDisabled', cacheDisabled=True)
@@ -157,7 +158,143 @@ async def main():
                 for path in ('home', 'netmap', 'devices'):
                     await pg.open('admin/' + path, 6000); seen = await pg.js("document.querySelector('.nx-home').textContent.split('<img/src=x').length - 1")
                     check(await pg.js('window.pwned') is None and seen >= 2 and not await pg.js("document.querySelectorAll('.nx-home img, .nx-home a[href^=javascript]').length"), f'{path}: hostile names are plain text', f'seen={seen}')
+                    if path == 'netmap':
+                        await pg.js("[...document.querySelectorAll('.nx-edit')].find(b => b.getAttribute('aria-label').includes('<img/src=x')).click()"); await asyncio.sleep(1)
+                        check(await pg.js('window.pwned') is None and '<img/src=x' in (await pg.js("document.querySelector('.modal h4').textContent")) and not await pg.js("document.querySelectorAll('.modal img').length"), 'Edit window: a hostile name is plain text', str(await pg.js("document.querySelector('.modal h4').innerHTML")))
                 flag('hostile', False); restart()
+                await pg.login(); fw = f'{ROOT}/etc/config/firewall'; stock = open(fw).read(); sec = "document.querySelector('.nx-security').textContent"
+                rule = lambda kind, **o: f'\nconfig {kind}\n' + ''.join(f"\toption {k} '{v}'\n" for k, v in o.items())
+                for name, extra, want, never in (
+                    ('a rule that opens a port', rule('rule', src='wan', dest='servers', proto='tcp', dest_port='8883', target='ACCEPT'), '1 firewall rule', 'No ports are open'),
+                    ('a rule that opens a port on the router', rule('rule', src='wan', proto='udp', dest_port='1194', target='ACCEPT'), '1 firewall rule', 'No ports are open'),
+                    ('a forward to the router login', rule('redirect', src='wan', proto='tcp', src_dport='8443', dest_port='443', target='DNAT'), 'can be reached from the internet', 'Router login is closed'),
+                    ('a whole network open', rule('forwarding', src='wan', dest='home'), 'can reach your whole network', 'No ports are open'),
+                    ('a rule that is off', rule('rule', enabled='0', src='wan', dest='servers', proto='tcp', dest_port='8883', target='ACCEPT'), 'Router login is closed', 'firewall rule')):
+                    open(fw, 'w').write(re.sub(r"(?ms)^config redirect.*?(?=^config |\Z)", '', stock) + extra); await pg.open('admin/home', 4000); text = await pg.js(sec)
+                    check(want in text and never not in text, 'Security check: ' + name, text)
+                # the reading of the settings itself, case by case, against what fw4 does with them
+                read = """(async () => { const net = await L.require('nx-net'); await net.start(['firewall']); const d = await net.fetchAll(), f = net.firewall(d);
+                    return f && { admin: f.admin, limited: f.adminLimited, port: f.routerPort, wide: f.wide.join(), count: f.count, files: f.includes, pending: f.pending, unzoned: f.unzoned, text: f.list.map(x => x.text).join('|'),
+                        office: f.reach.office, home: f.reach.home }; })()"""
+                plain = re.sub(r"(?ms)^config redirect.*?(?=^config |\Z)", '', stock)
+                for name, text, ok in (
+                    ('nothing open', plain, lambda f: not f['admin'] and not f['count'] and not f['wide'] and not f['port']),
+                    ('forward policy ACCEPT opens every network', plain.replace("config defaults\n", "config defaults\n\toption forward 'ACCEPT'\n"), lambda f: f['wide'] == 'office,home,servers' and f['count'] == 3 and f['home']['networks'] == ['Office', 'Servers']),
+                    ('a zone that is off does not count', plain + rule('zone', name='old', enabled='0', network='wan', input='ACCEPT'), lambda f: not f['admin']),
+                    ('input ACCEPT on the internet side', plain.replace("\tlist network 'wan'\n\toption input 'REJECT'", "\tlist network 'wan'\n\toption input 'ACCEPT'"), lambda f: f['admin'] and not f['limited'] and f['count'] == 1),
+                    ('input policy taken from the defaults', plain.replace("\tlist network 'wan'\n\toption input 'REJECT'", "\tlist network 'wan'").replace("option input 'REJECT'", "option input 'ACCEPT'", 1), lambda f: f['admin']),
+                    ('a rule for all ports but one', plain + rule('rule', src='wan', proto='tcp', dest_port='!25', target='ACCEPT'), lambda f: f['admin']),
+                    ('a rule for all ports but the login', plain + rule('rule', src='wan', proto='tcp', dest_port='!443', target='ACCEPT'), lambda f: f['admin']),
+                    ('a range that holds the login', plain + rule('rule', src='wan', proto='tcp', dest_port='20-30', target='ACCEPT'), lambda f: f['admin']),
+                    ('another port of the router is no "closed"', plain + rule('rule', src='wan', proto='tcp', dest_port='2222', target='ACCEPT'), lambda f: not f['admin'] and f['port']),
+                    ('a rule for one sender says so', plain + rule('rule', src='wan', src_ip='203.0.113.5', proto='tcp', dest_port='22', target='ACCEPT'), lambda f: f['admin'] and f['limited'] and 'only from 203.0.113.5' in f['text']),
+                    ('a rule from everywhere counts for every network', plain + rule('rule', src='*', proto='tcp', dest_port='22', target='ACCEPT'), lambda f: f['admin'] and f['home']['router']),
+                    ('a rule to everywhere', plain + rule('rule', src='wan', dest='*', proto='tcp', dest_port='8883', target='ACCEPT'), lambda f: f['count'] == 1 and 'all networks' in f['text']),
+                    ('internet only by a rule is mentioned', re.sub(r"config forwarding\n\toption src 'home'\n\toption dest 'wan'\n", '', plain) + rule('rule', src='home', dest='wan', proto='tcp', dest_port='80 443', target='ACCEPT'), lambda f: not f['home']['internet'] and f['home']['extra'] == 1),
+                    ('a forward between own networks is mentioned', plain + rule('redirect', src='home', dest='servers', proto='tcp', src_dport='80', dest_ip='192.168.30.3', target='DNAT'), lambda f: f['home']['extra'] == 1 and not f['count']),
+                    ('a VPN without a network on the map is named', plain + rule('zone', name='vpn', device='wg0', input='REJECT') + rule('forwarding', src='home', dest='vpn'), lambda f: 'vpn' in f['home']['networks']),
+                    ('rules in files are mentioned', plain + rule('include', type='nftables', path='/etc/extra.nft'), lambda f: f['files']),
+                    ('an internet connection in no zone', re.sub(r"\tlist network 'wan'\n", '', plain), lambda f: f['unzoned'])):
+                    open(fw, 'w').write(text); got = await pg.js(read); check(bool(got) and ok(got), 'firewall: ' + name, str(got))
+                open(fw, 'w').write(plain)
+                # saved but not applied: LuCI gives the new settings, the router still runs the old ones
+                await pg.js("L.require('uci').then(u => u.load('firewall').then(() => { u.set('firewall', u.sections('firewall', 'zone')[1]['.name'], 'input', 'DROP'); return u.save(); }))"); await pg.open('admin/home', 4000); text = await pg.js(sec)
+                check('not applied yet' in text and 'Router login is closed' not in text and 'No ports' not in text, 'Security check: no "closed" while changes wait to be applied', text)
+                restart(); await pg.login(); link = f'{ROOT}/etc/rc.d/S19firewall'; was = os.readlink(link); os.remove(link); await pg.open('admin/home', 4000); text = await pg.js(sec); os.symlink(was, link)
+                check('firewall is switched off' in text and 'Router login is closed' not in text and 'No ports' not in text, 'Security check: says when the firewall is off', text)
+                open(fw, 'w').write(stock)
+                # UPnP: read only when it is installed, and then no "nothing is open"
+                pg.errors.clear(); await pg.open('admin/home', 4000)
+                check(not pg.errors, 'Home: no errors when UPnP is not installed', str(pg.errors))
+                init, link, conf = f'{ROOT}/etc/init.d/miniupnpd', f'{ROOT}/etc/rc.d/S94miniupnpd', f'{ROOT}/etc/config/upnpd'
+                open(init, 'w').write('#!/bin/sh /etc/rc.common\nSTART=94\n'); os.chmod(init, 0o755); os.symlink('../init.d/miniupnpd', link)
+                open(conf, 'w').write("config upnpd 'config'\n\toption enabled '1'\n")
+                open(fw, 'w').write(plain); await pg.open('admin/home', 4000); text = await pg.js(sec)
+                check('UPnP is on' in text and 'No ports' not in text, 'Security check: with UPnP on, never "no ports are opened"', text)
+                for f in (init, link, conf): os.remove(f)
+                open(fw, 'w').write(stock)
+                # an answer that comes after the page was left must not start the moving dots again
+                await pg.open('admin/home', 8000)
+                late = await pg.js("""(async () => { const map = await L.require('nx-map'), net = await L.require('nx-net'), d = await net.fetchAll(), t = map.create({}); const before = document.getAnimations().length;
+                    document.querySelector('.nx-home').append(t.node); t.update(d); await new Promise(r => setTimeout(r, 400)); t.live({ wan: { rx: 1e7, tx: 1e7 } }); const during = document.getAnimations().length;
+                    t.node.remove(); await new Promise(r => setTimeout(r, 400)); t.live({ wan: { rx: 1e7, tx: 1e7 } }); return [before, during, document.getAnimations().length]; })()""")
+                check(bool(late) and late[1] > late[0] and late[2] <= late[0], 'map: a late answer does not start the dots again', str(late))
+                await pg.open('admin/home', 4000); text = await pg.js(sec)
+                check('not encrypted' not in text, 'Security check: no warning about encryption on this computer itself')
+                await pg.cmd('Page.navigate', url='http://router.test:8088/cgi-bin/luci/'); await asyncio.sleep(2)
+                await pg.js("document.querySelector('[name=luci_password]').value='test';document.querySelector('form').submit()"); await asyncio.sleep(6)
+                check('not encrypted' in (await pg.js(sec) or ''), 'Security check: says when the page itself is not encrypted', str(await pg.js(sec)))
+            if 'ui' in WHAT:
+                restart(); await pg.size(1366, 650); await pg.login(); await pg.open('admin/home', 7000)
+                inview = "['#fs-search-btn','a[href$=\"admin/logout\"]'].every(q => { const r = document.querySelector(q).getBoundingClientRect(); return r.height > 20 && r.top >= 0 && r.bottom <= innerHeight; })"
+                check(await pg.js(inview), 'side menu: Search and Log out are in view on a low laptop screen')
+                await pg.js("document.querySelector('#fs-rail-toggle').click()"); await asyncio.sleep(1)
+                check(await pg.js(inview) and await pg.js("document.querySelector('#topmenu a[data-label]').title") == 'Home', 'side menu: the same when collapsed, with names as tooltips')
+                await pg.js("document.querySelector('#fs-rail-toggle').click()"); await asyncio.sleep(1)
+                check(await pg.js("!document.querySelector('#topmenu a[data-label]').title"), 'side menu: no tooltips when the names are shown')
+                check(await pg.js("[...document.querySelectorAll('.nx-tiles a')].map(a => a.getAttribute('href').split('/admin/')[1]).join()") == 'devices,netmap,network/firewall', 'Home: the numbers lead to their pages')
+                check('2 Wi-Fi tips' in (await pg.js("document.querySelector('.nx-attn').textContent")), 'Home: warnings are named at the top')
+                await pg.js("document.querySelector('.nx-attn button').click()"); await asyncio.sleep(1.2)
+                check(await pg.js("(() => { const r = document.activeElement.getBoundingClientRect(); return document.activeElement.textContent.includes('Wi-Fi health') && r.top < innerHeight && r.bottom > 0; })()"), 'Home: a click on a warning goes to its card')
+                text = await pg.js("document.querySelector('.nx-security').textContent")
+                check('TCP 443' in text and '192.168.30.3' in text and 'behind Provider box' in text, 'Security check: names what is open, and that the box in front must pass it on', text)
+                # an animation goes on after its element is gone unless it is ended
+                await asyncio.sleep(22); runs = await pg.js("[document.getAnimations().length, document.querySelectorAll('.nx-dots i').length]")
+                check(runs[0] == runs[1] > 0, 'map: no left-over animations after several refreshes', str(runs))
+                await pg.cmd('Performance.enable'); cost = lambda m: next(x['value'] for x in m['metrics'] if x['name'] == 'RecalcStyleCount')
+                a = cost(await pg.cmd('Performance.getMetrics')); await asyncio.sleep(5); b = cost(await pg.cmd('Performance.getMetrics'))
+                check((b - a) / 5 < 25, 'map: the moving dots do not keep the processor busy', f'{(b - a) / 5} redraws a second')
+                await pg.js("document.querySelector('#topmenu a[href$=\"admin/devices\"]').click()"); await asyncio.sleep(4)
+                check((await pg.js('location.pathname')).endswith('devices') and await pg.js('document.getAnimations().filter(a => a.effect.getTiming().iterations == Infinity).length') == 0, 'map: its animations end when the page is left')
+                await pg.cmd('Emulation.setEmulatedMedia', features=[{'name': 'prefers-reduced-motion', 'value': 'reduce'}]); await pg.open('admin/netmap', 6000)
+                check(await pg.js("document.querySelectorAll('.nx-dots').length") == 0, 'map: nothing moves for who asked for less motion')
+                await pg.cmd('Emulation.setEmulatedMedia', features=[])
+                reach = await pg.js("[...document.querySelectorAll('.nx-reach')].map(p => p.textContent).join('|')")
+                check(reach == 'Can reach: Internet, Servers, router settings|Can reach: Internet|Can reach: Internet', 'map: what each network may reach', reach)
+                check(await pg.js("[...document.querySelectorAll('.nx-box')].find(b => b.textContent.includes('Upstairs')).querySelectorAll('.nx-signal').length") == 2, 'map: a router linked on two bands shows both')
+                # every control on our pages: a name, a size, and a mark when reached with the keyboard
+                for w, h, least in ((1366, 860, 24), (390, 844, 36)):
+                    await pg.size(w, h)
+                    for path in ('home', 'netmap', 'devices'):
+                        await pg.open('admin/' + path, 5000)
+                        small = await pg.js("""[...document.querySelectorAll('.nx-home button, .nx-home input:not([type=checkbox]), .nx-home a.btn, .nx-top button')].filter(e => e.checkVisibility({visibilityProperty:true}) && !e.closest('[hidden]'))
+                            .map(e => [e.getBoundingClientRect(), e]).filter(([r]) => r.height < %d - .5 || r.width < 24).map(([r, e]) => (e.textContent || e.className) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height))""" % least)
+                        unnamed = await pg.js("[...document.querySelectorAll('.nx-home button, .nx-home a, .nx-home input')].filter(e => !(e.textContent.trim() || e.getAttribute('aria-label') || e.title || e.labels?.length)).map(e => e.outerHTML.slice(0, 90))")
+                        check(not small and not unnamed, f'{path}, {w} px wide: every control is big enough and has a name', str(small[:6]) + str(unnamed[:3]))
+                await pg.size(1366, 860); await pg.open('admin/devices', 4000); lost = []
+                for _ in range(45):
+                    await pg.cmd('Input.dispatchKeyEvent', type='keyDown', key='Tab', code='Tab', windowsVirtualKeyCode=9); await pg.cmd('Input.dispatchKeyEvent', type='keyUp', key='Tab', code='Tab', windowsVirtualKeyCode=9)
+                    r = await pg.js("(() => { const e = document.activeElement, c = getComputedStyle(e); return e == document.body ? null : [e.tagName + '.' + e.className + ' ' + (e.textContent || '').trim().slice(0, 20), (c.outlineStyle != 'none' && parseFloat(c.outlineWidth) > 0) || c.boxShadow != 'none']; })()")
+                    if r and not r[1]: lost.append(r[0])
+                check(not lost, 'keyboard: every stop is marked', str(lost[:6]))
+                # text twice as large
+                for path in ('home', 'netmap', 'devices'):
+                    await pg.open('admin/' + path, 4000); before = await pg.js("parseFloat(getComputedStyle(document.querySelector('.nx-home .nx-mono')).fontSize)")
+                    await pg.js("document.documentElement.style.setProperty('font-size', '200%', 'important')"); await asyncio.sleep(1)
+                    after = await pg.js("parseFloat(getComputedStyle(document.querySelector('.nx-home .nx-mono')).fontSize)"); wide = await pg.js("document.documentElement.scrollWidth - innerWidth")
+                    check(after > before * 1.9 and wide <= 0, f'{path}: text can be made twice as large', f'{before} -> {after}, sideways {wide}')
+            if 'access' in WHAT:
+                # the rights this theme hands out, tried for real with and without a login
+                restart(); await pg.size(1300, 850); await pg.login(); sid = await pg.js('L.env.sessionid')
+                def call(session, obj, method, args):
+                    body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'call', 'params': [session, obj, method, args]}).encode()
+                    r = json.load(urllib.request.urlopen(urllib.request.Request(HOST + '/ubus', body, {'Content-Type': 'application/json'}))); return r.get('error', {}).get('code') or r['result'][0]
+                none = '0' * 32
+                for obj, method, args in (('system', 'info', {}), ('luci-rpc', 'getDHCPLeases', {}), ('iwinfo', 'devices', {}), ('uci', 'get', {'config': 'neodrics'}), ('uci', 'get', {'config': 'firewall'}), ('uci', 'set', {'config': 'neodrics', 'section': 'settings', 'values': {'x': '1'}}),
+                                          ('file', 'exec', {'command': '/sbin/ip', 'params': ['-4', 'neigh', 'show']}), ('file', 'read', {'path': '/etc/shadow'}), ('rc', 'list', {})):
+                    check(call(none, obj, method, args) != 0, f'without login refused: {obj} {method} {args.get("config") or args.get("command") or args.get("path") or ""}')
+                check(call(sid, 'uci', 'get', {'config': 'neodrics'}) == 0, 'with login: our own settings can be read')
+                # a reader who was given only this theme's two rights
+                acl = json.load(open(f'{ROOT}/usr/share/rpcd/acl.d/luci-mod-neodrics-home.json')), json.load(open(f'{ROOT}/usr/share/rpcd/acl.d/luci-theme-neodrics.json'))
+                cmds = [k for k, v in acl[0]['luci-mod-neodrics-home']['read']['file'].items() if 'exec' in v]
+                check(sorted(cmds) == sorted(['/bin/ping -c 1 -W 2 1.1.1.1', '/bin/ping -c 1 -W 2 8.8.8.8', '/usr/sbin/brctl showmacs *', '/usr/sbin/brctl showstp *', '/sbin/ip -4 neigh show']), 'rights: only the five known commands', str(cmds))
+                check('write' not in acl[0]['luci-mod-neodrics-home'] and acl[1]['luci-theme-neodrics']['write']['uci'] == ['neodrics'], 'rights: may change nothing but its own settings')
+                check(not any('wireless' in json.dumps(x) for x in acl), 'rights: no access to Wi-Fi passwords')
+                urls = ['/luci-static/neodrics/cascade.css', '/cgi-bin/luci/admin/home', '/cgi-bin/luci/admin/netmap', '/cgi-bin/luci/admin/devices']
+                def status(u):
+                    try: return urllib.request.urlopen(HOST + u).status
+                    except urllib.error.HTTPError as e: return e.code
+                check([status(u) for u in urls] == [200, 403, 403, 403], 'pages need a login; the style sheet does not', str([status(u) for u in urls]))
     finally: proc.terminate(); proc.wait(10)
-WHAT = sys.argv[1:] or ['pages', 'home']
+WHAT = sys.argv[1:] or ['pages', 'home', 'ui', 'access']
 asyncio.run(main()); print(f'\n{len(fails)} failed' if fails else '\nAll passed'); sys.exit(bool(fails))

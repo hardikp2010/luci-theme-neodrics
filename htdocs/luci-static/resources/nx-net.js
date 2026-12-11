@@ -31,6 +31,7 @@ const callStations = rpc.declare({ object: 'iwinfo', method: 'assoclist', params
 const callLeases = rpc.declare({ object: 'luci-rpc', method: 'getDHCPLeases', expect: { dhcp_leases: [] } });
 const callHints = rpc.declare({ object: 'luci-rpc', method: 'getHostHints', expect: { '': {} } });
 const callServices = rpc.declare({ object: 'rc', method: 'list', expect: { '': {} } });
+const callUci = rpc.declare({ object: 'uci', method: 'get', params: [ 'config' ], expect: { values: {} }, reject: true });
 const callAdd = rpc.declare({ object: 'uci', method: 'add', params: [ 'config', 'type', 'name', 'values' ], reject: true });
 const callDelete = rpc.declare({ object: 'uci', method: 'delete', params: [ 'config', 'section' ], reject: true });
 const callCommit = rpc.declare({ object: 'uci', method: 'commit', params: [ 'config' ], reject: true });
@@ -193,7 +194,7 @@ function ping() {
  * so this never interrupts Wi-Fi. */
 const _survey = {};
 function fetchSlow() {
-	return Promise.all([ soft(callRadios(), []), soft(callServices()) ]).then(([ names, services ]) =>
+	return Promise.all([ soft(callRadios(), []), soft(callServices()), _wall ? readWall() : null ]).then(([ names, services ]) =>
 		Promise.all(names.map((name) => soft(callRadio(name)))).then((infos) => {
 			_services = services;
 			_radios = names.map((name, i) => ({ ifname: name, info: infos[i] || {}, bridgeLink: /\.sta\d+$/.test(name) || /mesh/i.test(infos[i]?.mode || '') }));
@@ -418,11 +419,116 @@ function digest(raw) {
 	} : null;
 
 	return {
+		addresses: raw.ifaces.flatMap((i) => [ ...(i['ipv4-address'] || []), ...(i['ipv6-address'] || []) ].map((x) => x.address)),
 		wan, wanDevice, networks, devices: list, routers, upstream, radios: radiosOut, hasUsage: !!raw.usage?.columns, links: raw.links,
 		accessPoint,
 		wanPort: [ accessPoint ? wanDevice : wan?.device ].filter((name) => /^(wan|lan|eth|sfp|port)\d*$/.test(name || '') && raw.links[name]).map((name) => port(name, raw.links[name]))[0] || null,
 		ipv6: raw.ifaces.flatMap((i) => /^wan/.test(i.interface) ? i['ipv6-address'] || [] : [])[0]?.address,
 		info: raw.info, cpu: readCpu(raw.stat), temp: raw.temp, flows: raw.flows, flowsMax: raw.flowsMax, adblock: raw.adblock
+	};
+}
+
+/* The firewall settings as last read, and whether some of them wait for "Save & Apply". Read again with
+ * the slow data, so a page left open does not go on showing an old answer. */
+let _wall = null;
+
+function readWall() {
+	return Promise.all([ soft(callUci('firewall')), soft(uci.changes(), {}) ]).then(([ values, changes ]) => {
+		if (values)
+			_wall = { list: Object.values(values).sort((a, b) => a['.index'] - b['.index']), pending: !!changes?.firewall?.length };
+	});
+}
+
+/* Does a firewall port list ("22", "80 443", "1-1000", "!25", empty for all) include one of these? */
+function portsInclude(list, wanted) {
+	const parts = L.toArray(list).join(' ').split(/[\s,]+/).filter((p) => p);
+	const hit = (p, w) => { const [ from, to ] = p.split(/[-:]/).map(Number); return w >= from && w <= (to || from); };
+	const yes = parts.filter((p) => p[0] != '!'), no = parts.filter((p) => p[0] == '!').map((p) => p.slice(1));
+	return wanted.some((w) => (!yes.length || yes.some((p) => hit(p, w))) && !no.some((p) => hit(p, w)));
+}
+
+/* What the firewall lets through, for the security check and the map. Reads the settings only. Null
+ * when they are not loaded (start([ 'firewall' ])) or the reader may not see them.
+ * It follows fw4: zones, forwardings, port forwards, rules that allow, and the policy for what no zone
+ * covers. A rule that forbids a part of what a forwarding allows is not looked at, so "can reach" is
+ * the widest the network can go. Not seen at all: ports opened by UPnP, and rules kept in files. */
+function firewall(data) {
+	const sections = (type) => (_wall?.list || []).filter((s) => s['.type'] == type);
+	const on = (v) => v == null || !(/^(0|off|false|no)$/).test(v);
+	const zones = sections('zone').filter((z) => on(z.enabled));
+	if (!zones.length)
+		return null;
+	const defaults = sections('defaults')[0] || {};
+	const policy = (z, key) => String(z[key] || defaults[key] || 'DROP').toUpperCase();
+	/* On an access point the way to the internet is the home network itself, not the outside. */
+	const uplink = data.accessPoint ? null : data.wan?.interface;
+	const outside = zones.filter((z) => L.toArray(z.network).some((n) => (/^wan/).test(n) || n == uplink)).map((z) => z.name);
+	const carries = (proto, re) => { const p = L.toArray(proto).join(' ').toLowerCase(); return !p || (/\b(all|any|tcpudp)\b|\*/).test(p) || re.test(p); };
+	const tcp = (/\b(tcp|6)\b/), any = (/\b(tcp|udp|6|17)\b/), LOGIN = [ 22, 80, 443 ];
+	const fromOutside = (s) => outside.includes(s.src) || s.src == '*';
+	const inside = (dest) => !!dest && !outside.includes(dest);
+	const accepts = sections('rule').filter((r) => on(r.enabled) && String(r.target).toUpperCase() == 'ACCEPT' && carries(r.proto, any));
+	const forwardings = sections('forwarding').filter((f) => on(f.enabled));
+	/* A zone's own "forward" is only for traffic that leaves by the same zone; the rest falls to this one. */
+	if (policy({}, 'forward') == 'ACCEPT')
+		forwardings.push({ src: '*', dest: '*' });
+
+	const rules = accepts.filter(fromOutside);
+	const redirects = sections('redirect').filter((r) => on(r.enabled) && String(r.target || 'DNAT').toUpperCase() != 'SNAT');
+	const forwards = redirects.filter(fromOutside);
+	/* A forward without a device behind it, or to one of the router's own addresses, ends at the router. */
+	const toRouter = (r) => !r.dest_ip || data.addresses.includes(r.dest_ip);
+	const policyOpen = zones.some((z) => outside.includes(z.name) && policy(z, 'input') == 'ACCEPT');
+	const atRouter = [ ...rules.filter((r) => !r.dest && carries(r.proto, tcp)).map((r) => ({ r, ports: r.dest_port })),
+		...forwards.filter((r) => toRouter(r) && carries(r.proto, tcp)).map((r) => ({ r, ports: r.dest_port || r.src_dport })) ];
+	const login = atRouter.filter((x) => portsInclude(x.ports, LOGIN));
+	/* Ports 68 and 546 are how the router itself gets its address from the provider. */
+	const open = rules.filter((r) => inside(r.dest) || (!r.dest && !(/^(68|546)$/).test(L.toArray(r.dest_port).join(' '))));
+	const proto = (s) => (L.toArray(s.proto).join(' ').toUpperCase() || 'TCP UDP').trim().replace(/\s+/g, '+');
+	const only = (r) => r.src_ip ? ' ' + _('(only from %s)').format(L.toArray(r.src_ip).join(', ')) : '';
+	const list = [
+		...forwards.map((r) => ({ name: r.name || '', text: '%s %s → %s'.format(proto(r), r.src_dport || _('all ports'),
+			(toRouter(r) ? _('this router') : r.dest_ip) + (r.dest_port && r.dest_port != r.src_dport ? ':' + r.dest_port : '')) + only(r) })),
+		...open.map((r) => ({ name: r.name || '', text: '%s %s → %s'.format(proto(r), L.toArray(r.dest_port).join(' ') || _('all ports'),
+			r.dest ? (r.dest_ip ? L.toArray(r.dest_ip).join(', ') : r.dest == '*' ? _('all networks') : _('network %s').format(r.dest)) : _('this router')) + only(r) }))
+	];
+	const wide = [ ...new Set(forwardings.filter((f) => fromOutside(f) && inside(f.dest)).flatMap((f) => f.dest == '*' ? zones.map((z) => z.name).filter(inside) : [ f.dest ])) ];
+
+	const zoneOf = (id) => zones.find((z) => L.toArray(z.network).includes(id));
+	const reach = {};
+	if (outside.length)
+		data.networks.forEach((n) => {
+			const z = zoneOf(n.id);
+			if (!z)
+				return;
+			const from = (s) => s.src == z.name || s.src == '*';
+			const to = forwardings.filter(from).map((f) => f.dest), all = to.includes('*');
+			const internet = all || to.some((d) => outside.includes(d));
+			/* zones without a network on this map, such as a VPN */
+			const hidden = zones.filter((o) => o != z && inside(o.name) && (all || to.includes(o.name)) && !data.networks.some((x) => zoneOf(x.id) == o));
+			reach[n.id] = {
+				internet,
+				networks: data.networks.filter((o) => { const oz = zoneOf(o.id); return o != n && oz && (all || to.includes(oz.name) || (oz == z && policy(z, 'forward') == 'ACCEPT')); }).map((o) => o.name)
+					.concat(hidden.map((o) => o.name)),
+				router: policy(z, 'input') == 'ACCEPT' || accepts.some((r) => from(r) && !r.dest && carries(r.proto, tcp) && portsInclude(r.dest_port, LOGIN)),
+				/* single doors into what it cannot reach otherwise */
+				extra: all ? 0 : accepts.filter((r) => from(r) && r.dest && r.dest != z.name && !to.includes(r.dest) && !(internet && outside.includes(r.dest))).length
+					+ redirects.filter((r) => from(r) && !toRouter(r)).length
+			};
+		});
+
+	return {
+		outside, forwards, open, list, reach, wide,
+		admin: policyOpen || login.length > 0,
+		/* the login is open, but only for addresses named in the rule */
+		adminLimited: !policyOpen && login.length > 0 && login.every((x) => x.r.src_ip),
+		/* a port of the router itself is open that is not one of the usual login ports */
+		routerPort: atRouter.length > login.length,
+		/* an internet connection that no zone covers gets the policy for everything else */
+		unzoned: !!uplink && !zoneOf(uplink),
+		includes: sections('include').some((s) => on(s.enabled) && (s.type == 'nftables' || s.fw4_compatible == '1')),
+		pending: _wall.pending,
+		count: list.length + wide.length + (policyOpen ? 1 : 0)
 	};
 }
 
@@ -466,23 +572,27 @@ function edit(node, done) {
 			.catch((e) => { ui.hideModal(); ui.addNotification(null, E('p', {}, [ _('Could not save: %s').format(e.message) ]), 'error'); });
 	};
 	form.addEventListener('submit', (ev) => { ev.preventDefault(); save(); });
-	ui.showModal(_('Edit %s').format(node.name || node.key), [ form, E('p', { 'class': 'nx-note nx-mono' }, [ [ node.ip, node.key ].filter((v) => v).join('  ') ]),
+	/* The title in an array: LuCI reads a bare string as HTML, and a device chooses its own name. */
+	ui.showModal([ _('Edit %s').format(node.name || node.key) ], [ form, E('p', { 'class': 'nx-note nx-mono' }, [ [ node.ip, node.key ].filter((v) => v).join('  ') ]),
 		E('div', { 'class': 'right' }, [ E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, [ _('Cancel') ]), ' ',
 			E('button', { 'class': 'btn cbi-button cbi-button-positive important', 'click': ui.createHandlerFn(this, save) }, [ _('Save') ]) ]) ]);
 	form.querySelector('input').focus();
 }
 
 return baseclass.extend({
-	svg, icon, bars, strength, speed, duration, has, ping, fetchAll, fetchSlow, fetchLinks, speeds, edit, rate,
+	svg, icon, bars, strength, speed, duration, has, ping, fetchAll, fetchSlow, fetchLinks, speeds, edit, rate, firewall, isPrivate,
+	/* 100.64.0.0/10: the provider shares one internet address between customers */
+	isShared: (ip) => (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./).test(ip || ''),
 	board: () => _board,
 	services: () => _services,
 	radios: () => _radios,
 	learn(list) { saveKnown(knownDevices(list).concat(list.map((d) => d.mac))); },
 	/* Call once per page. `configs`: further settings the page wants to read. */
 	start(configs) {
-		const names = [ 'neodrics' ].concat(configs || []);
+		const names = [ 'neodrics' ].concat((configs || []).filter((name) => name != 'firewall'));
+		_wall = null;
 		uci.unload(names);
-		return Promise.all([ soft(callBoard(), {}), ui.menu.load(), fetchSlow(), ...names.map((name) => soft(uci.load(name))) ]).then(([ board, tree ]) => {
+		return Promise.all([ soft(callBoard(), {}), ui.menu.load(), fetchSlow(), (configs || []).includes('firewall') ? readWall() : null, ...names.map((name) => soft(uci.load(name))) ]).then(([ board, tree ]) => {
 			_board = board;
 			_tree = tree;
 		});

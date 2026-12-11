@@ -13,7 +13,7 @@ function create({ short, onFilter, onChange }) {
 	const search = E('input', { 'type': 'search', 'class': 'cbi-input-text', 'placeholder': _('Find a name or address'), 'aria-label': _('Find a name or address'),
 		'input': (ev) => { query = ev.target.value.trim().toLowerCase(); render(); } });
 	const root = E('section', { 'class': 'nx-card nx-devices nx-full' }, [
-		E('div', { 'class': 'nx-head' }, [ E('h2', {}, [ _('Devices') ]), chips, search ]), list,
+		E('div', { 'class': 'nx-head' }, [ E('h2', { 'class': short ? '' : 'fs-sr' }, [ _('Devices') ]), chips, search ]), list,
 		E('p', { 'class': 'nx-note' }, [ _('Devices that are off stay here, in grey, until their address expires.') ]),
 		short ? '' : E('button', { 'type': 'button', 'class': 'btn cbi-button nx-more', 'click': save }, [ _('Save this list as a file') ])
 	]);

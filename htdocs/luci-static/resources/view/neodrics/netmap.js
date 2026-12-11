@@ -8,7 +8,8 @@
 return view.extend({
 	handleSave: null, handleSaveApply: null, handleReset: null,
 
-	load() { return net.start().then(() => net.fetchAll()); },
+	/* the firewall settings say what each network may reach */
+	load() { return net.start([ 'firewall' ]).then(() => net.fetchAll()); },
 
 	render(data) {
 		net.title(_('Network map'));
@@ -27,7 +28,8 @@ return view.extend({
 				E('li', {}, [ _('Routers linked over a Wi-Fi bridge or a mesh are found by themselves. A router on a cable or a simple repeater looks like any other device.') ]),
 				E('li', {}, [ _('Is a router missing? Click it in the list of devices and tick "This is a router, repeater or access point".') ]),
 				E('li', {}, [ _('Click the pencil to give a router a name, a floor and a link to its own settings page. Names are saved on this router.') ]),
-				E('li', {}, [ _('Dotted lines are Wi-Fi, full lines are cable or inside this router. Where something moves, data is moving now.') ])
+				E('li', {}, [ _('Dotted lines are Wi-Fi, full lines are cable or inside this router. Where something moves, data is moving now.') ]),
+				E('li', {}, [ _('"Can reach" comes from the firewall zones: it is the most a network is allowed to reach. Change it under Firewall.') ])
 			]) ])
 		]);
 	}

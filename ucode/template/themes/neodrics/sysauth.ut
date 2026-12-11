@@ -129,6 +129,7 @@
 	<div class="cbi-page-actions">
 		<input type="submit" value="{{ _('Log in') }}" class="btn cbi-button cbi-button-apply" />
 	</div>
+	<p class="nx-loginby">Theme by <a href="https://neodrics.com" target="_blank" rel="noreferrer noopener">Neodrics Technologies</a></p>
 </form>
 
 {%
