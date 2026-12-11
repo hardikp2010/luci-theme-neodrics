@@ -1,6 +1,6 @@
 {
 	"luci-mod-neodrics-home": {
-		"description": "Show the Home page: status, devices and a security check (read only)",
+		"description": "Show Home, Network map and Devices: status, devices and a security check (read only)",
 		"read": {
 			"ubus": {
 				"system": [
@@ -16,7 +16,8 @@
 				"iwinfo": [
 					"devices",
 					"info",
-					"assoclist"
+					"assoclist",
+					"survey"
 				],
 				"luci-rpc": [
 					"getDHCPLeases",
@@ -45,11 +46,24 @@
 				],
 				"/bin/ping -c 1 -W 2 8.8.8.8": [
 					"exec"
+				],
+				"/proc/stat": [
+					"read"
+				],
+				"/usr/sbin/brctl showmacs *": [
+					"exec"
+				],
+				"/usr/sbin/brctl showstp *": [
+					"exec"
+				],
+				"/sbin/ip -4 neigh show": [
+					"exec"
 				]
 			},
 			"uci": [
 				"firewall",
-				"upnpd"
+				"upnpd",
+				"neodrics"
 			]
 		}
 	}

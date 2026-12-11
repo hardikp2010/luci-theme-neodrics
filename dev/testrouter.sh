@@ -32,6 +32,8 @@ copy_mocks() {
 	install -m755 dev/mock/addons/nlbwmon-action "$ROOT/usr/libexec/nlbwmon-action"
 	cp dev/mock/addons/luci-wol "$ROOT/etc/config/"
 	rm -f "$ROOT/bin/ping"; install -m755 dev/mock/ping "$ROOT/bin/ping"
+	rm -f "$ROOT/usr/sbin/brctl" "$ROOT/sbin/ip"; install -m755 dev/mock/brctl "$ROOT/usr/sbin/brctl"; install -m755 dev/mock/ip "$ROOT/sbin/ip"
+	printf "config neodrics settings\n\nconfig node n020000005510\n\toption mac 02:00:00:00:55:10\n\toption name 'Upstairs router'\n\toption place 'First floor'\n\toption url http://192.168.20.2\n\nconfig node n020000009901\n\toption mac 02:00:00:00:99:01\n\toption name 'Provider box'\n" > "$ROOT/etc/config/neodrics"
 }
 stop() { [ -f $T/pid ] && kill -- "-$(cat $T/pid)" 2>/dev/null || true; rm -f $T/pid; }
 case "$1" in

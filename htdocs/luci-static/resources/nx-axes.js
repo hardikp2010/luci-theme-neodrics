@@ -54,7 +54,7 @@ function enumAxis(key, attr, on, off) {
 	return listAxis(key, attr, [ on ], off);
 }
 
-const FS_RADIUS_DEFAULT = 12;
+const FS_RADIUS_DEFAULT = 16;
 
 const FS_HEX_RE = /^#[0-9a-f]{6}$/i;
 /* 0 | 1..360 | '#rrggbb', from anything: localStorage (always a string), the router default (a uci
@@ -253,7 +253,7 @@ const saveSettings = (values) => _uciSet('neodrics', 'settings', values).then(()
 /* The one list of axes. Its keys are the uci option names Save-as-default writes (and partials/head.ut
  * stamps back into window.__fsSD); `key` is the localStorage key, `ax` the axis object. */
 const AXES = {
-	layout: { key: 'fs-layout', ax: { current: prefs.currentLayout, def: () => prefs.sd('layout') || 'top', apply: prefs.applyLayout }, builtin: 'top' },
+	layout: { key: 'fs-layout', ax: { current: prefs.currentLayout, def: () => prefs.sd('layout') || 'sidebar', apply: prefs.applyLayout }, builtin: 'sidebar' },
 	darkmode: { key: 'fs-darkmode', ax: { current: prefs.currentMode, def: prefs.modeDefault, apply: prefs.applyMode }, builtin: 'auto' },
 	palette: { key: 'fs-palette', ax: PALETTE, builtin: 'neodrics' },
 	wallpaper: { key: 'fs-wallpaper', ax: WALLPAPER, builtin: 'off' },

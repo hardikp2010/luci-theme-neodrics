@@ -1,22 +1,44 @@
 # Neodrics
 
 A theme for the OpenWrt web interface, built on [Footstrap](https://github.com/VizzleTF/luci-theme-footstrap).
-It adds a Home page that shows your whole network at a glance.
+It shows your whole network on one map: the box of your provider, this router, its networks, the other
+routers behind it, and every device. The look follows [Carbon](https://github.com/mrjoechen/luci-theme-carbon).
 
-![Home page in light mode, firewall page in dark mode](docs/home.png)
+![Home in light mode, the network map in dark mode, and Home on a phone](docs/home.png)
 
 ## What it adds
 
+- **Network map** with live speeds. Routers linked over a Wi-Fi bridge (WDS) or a mesh are found by
+  themselves, with the devices behind them. Give each a name, a floor and a link to its own settings page.
 - **Internet status in plain words.** It tells a missing cable apart from a fault at your provider.
-- **Networks.** One card and one colour per network, with the number of devices. Press a card to filter the list.
-- **Live traffic** and **connection quality** (delay, and checks that got no answer).
-- **Devices** with name, network, address, Wi-Fi signal and, with nlbwmon, data used. With search.
-- **Cable ports**: what is plugged in, at what speed, and to which network.
-- **Security check**: router login closed to the internet, open port forwards, weak Wi-Fi, UPnP.
+- **Devices** page: name, network, address, Wi-Fi signal or cable port, which router it is on, data used
+  (with nlbwmon). Search, sort, your own names, save as a file.
+- **Wi-Fi health**: how busy each channel is, weak devices, weak links between routers, and what to do.
+- **Security check**: router login closed to the internet, open port forwards, weak Wi-Fi, UPnP, new devices.
+- **Live traffic**, **connection quality**, gauges for the router itself, services.
 - **Tools**: ad blocker, wake a computer, data use, terminal. Each works once its add-on is installed.
-- **Change layout**: hide cards or move them.
+- **Simple and Pro menu.** Simple is a short list you can change; Pro is everything.
+- **Change layout**: hide cards on Home or move them. Light, dark or automatic with one click.
 
-Everything from Footstrap stays: light and dark mode, colours, menu on top or at the side, search (press `/`), phone layout.
+Everything from Footstrap stays: palettes, menu on top or at the side, search (press `/`), phone layout.
+
+## Compared with other themes
+
+| | This theme | Carbon | Footstrap | Standard |
+|---|---|---|---|---|
+| Map: internet, box in front, this router | yes | yes | no | no |
+| Map: other routers behind it, with their devices | yes | no | no | no |
+| Separate networks, each with its colour | yes | no | no | no |
+| Short and full menu | yes | yes | no | no |
+| Security check, new device notice | yes | no | no | no |
+| Channel load and Wi-Fi advice | yes | no | no | no |
+| Own names for devices | yes | no | no | no |
+| Colour palettes, wallpaper, density | yes | no | yes | no |
+| Recognises device brands, own logo, language switch | no | yes | no | no |
+| Update button inside the theme | no | yes | no | no |
+| Works on OpenWrt 23.05 and 24.10 | not tested | yes | see its page | yes |
+
+Compared in December 2026 with what each theme itself brings, without extra apps.
 
 ## Requirements
 
@@ -27,7 +49,7 @@ OpenWrt 25.12 or newer, any router model. Every card is optional: if a router ca
 Download the `.apk` file from the releases page, copy it to the router's `/tmp`, then:
 
 ```sh
-apk add --allow-untrusted /tmp/luci-theme-neodrics-0.1.0.apk
+apk add --allow-untrusted /tmp/luci-theme-neodrics-0.2.0.apk
 ```
 
 `--allow-untrusted` is needed because the file is not signed by OpenWrt. Compare its SHA-256 sum first.
@@ -40,9 +62,12 @@ Optional add-ons: `luci-app-adblock`, `luci-app-wol`, `luci-app-nlbwmon`, `luci-
 ## Security
 
 - It opens no port, runs no service of its own and loads nothing from the internet.
-- The Home page only reads. Its permissions are listed in
-  [one file](root/usr/share/rpcd/acl.d/luci-mod-neodrics-home.json); it never reads Wi-Fi passwords.
-- The one thing it runs is `ping` to 1.1.1.1 (then 8.8.8.8), every 30 seconds while Home is open.
+- Home, Network map and Devices only read. Their permissions are listed in
+  [one file](root/usr/share/rpcd/acl.d/luci-mod-neodrics-home.json). They never read Wi-Fi passwords. A test proves both.
+- The one thing they can save is the names you give, in `/etc/config/neodrics` on the router.
+- They never scan Wi-Fi and have no speed test, because both disturb the network. Channel load comes from
+  counters the radio keeps anyway.
+- They run `ping` to 1.1.1.1 (then 8.8.8.8) every 30 seconds while open, and two commands that list neighbours.
 - Names that devices give themselves are shown as plain text. A test proves it.
 
 ## Try it without a router

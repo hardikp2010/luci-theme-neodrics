@@ -23,7 +23,7 @@ async def main():
             while True:
                 m = json.loads(await ws.recv())
                 if m.get('method') == 'Runtime.exceptionThrown':
-                    d = m['params']['exceptionDetails']; print('  PAGE ERROR', (d.get('exception') or {}).get('description', d['text'])[:400])
+                    d = m['params']['exceptionDetails']; print('  PAGE ERROR', (d.get('exception') or {}).get('description', d['text'])[:900])
                 if m.get('method') == 'Runtime.consoleAPICalled' and m['params']['type'] == 'error':
                     print('  console.error', [a.get('value', a.get('description')) for a in m['params']['args']][:3])
                 if m.get('id') == me:

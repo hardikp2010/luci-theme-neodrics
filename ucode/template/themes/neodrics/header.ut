@@ -111,7 +111,10 @@
 							#}
 							<svg aria-hidden="true" viewBox="-9 -1 100 100"><path d="m40.5 50.8a6.6 6.6 0 1 0 0 13.2 6.6 6.6 0 0 0 0-13.2m-40.5-33.9 7 6.8a47.5 47.5 0 0 1 67.2 0l7-6.8a57.2 57.2 0 0 0-81.2 0" fill="#00b5e2"/><path d="m12.5 29.2 6.8 7a30 30 0 0 1 42.6 0l6.8-7a39.7 39.7 0 0 0-56.3 0" fill="#00b5e2"/><path d="m24.8 41.6 6.8 6.9a12.6 12.6 0 0 1 18 0l6.8-6.9a22.3 22.3 0 0 0-31.6 0" fill="#00b5e2"/><path class="fs-logo-ring" d="m64.9 39.7a30.2 30.2 0 1 1-48.7 0l-6.9-7a39.9 39.9 0 1 0 62.5 0z"/></svg>
 						</span>
-						<span class="fs-wordmark">{{ entityencode(striptags(boardinfo.hostname ?? 'OpenWrt'), true) }}</span>
+						<span class="nx-who-am-i">
+							<span class="fs-wordmark">{{ entityencode(striptags(boardinfo.hostname ?? 'OpenWrt'), true) }}</span>
+							<small class="nx-model">{{ entityencode(striptags(boardinfo.model ?? ''), true) }}</small>
+						</span>
 					</a>
 					{#
 						The three chrome icons below are the same 24x24 outline differing only in path data;
@@ -126,6 +129,8 @@
 				{# LuCI's poll status ("Refreshing") and other indicators land here by id. #}
 				<div id="indicators"></div>
 
+				{# Simple | Pro, filled by nx-side.js #}
+				<div class="nx-seg" id="nx-level"></div>
 				<div class="fs-navlabel">{{ _('Menu') }}</div>
 				<ul class="nav" id="topmenu"></ul>
 				<ul id="modemenu" class="fs-modemenu"></ul>
@@ -183,6 +188,12 @@
 					full load, which announces itself.
 				#}
 				<div id="fs-nav-status" class="fs-sr" data-fs-chrome role="status" aria-live="polite"></div>
+
+				{# Where you are, and the light/dark buttons; filled by nx-side.js #}
+				<div class="nx-top" data-fs-chrome>
+					<nav aria-label="{{ _('You are here') }}"><ol id="nx-crumbs"></ol></nav>
+					<div class="nx-seg nx-icons" id="nx-mode"></div>
+				</div>
 
 				<div class="fs-content" data-page="{{ fs_page }}">
 					{#

@@ -8,6 +8,14 @@ This project is a fork. Most of it was written by others, under the same license
     https://github.com/openwrt/luci
 
 Changed from Footstrap: the name in files, settings and menu (so both can be installed side by side), the
-default colours, the login box position, and the added Home page with its own permissions file.
+default colours and layout, the side menu, the line above each page, the login box, and the added Home,
+Network map and Devices pages with their own permissions file.
 
-Ideas for the Home page cards came from the dashboards of OPNsense and pfSense. No code of theirs is used.
+Design reference, with thanks:
+
+  Carbon (luci-theme-carbon), by mrjoechen, Apache License 2.0
+    https://github.com/mrjoechen/luci-theme-carbon
+    The floating side menu with a Simple and a Pro size, the soft background, the network map, the gauges
+    and the colour values follow its design. The code and the icons here were written new.
+
+Ideas for what Home should tell came from the dashboards of OPNsense and pfSense. No code of theirs is used.

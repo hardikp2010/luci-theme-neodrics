@@ -1,41 +1,27 @@
 'use strict';
-/* Home: the state of the whole network on one page.
- *
- * Compatibility rule: every source is optional. A call the router does not know, an add-on that is
- * not installed or a sensor it does not have gives null, and the card or line is left out.
- * Security rule: this page never reads Wi-Fi keys. Wi-Fi names and encryption come from iwinfo and
- * the network of each radio from the bridge it is in, not from the wireless configuration. */
+/* Home: the state of the whole network on one page. The data, the map and the device list are in
+ * nx-net, nx-map and nx-devices; the compatibility and security rules are written down in nx-net. */
 'require view';
 'require poll';
 'require rpc';
-'require fs';
 'require uci';
 'require ui';
+'require nx-net as net';
+'require nx-map as map';
+'require nx-devices as devices';
 
-const callBoard = rpc.declare({ object: 'system', method: 'board' });
-const callInfo = rpc.declare({ object: 'system', method: 'info' });
-const callInterfaces = rpc.declare({ object: 'network.interface', method: 'dump', expect: { interface: [] } });
-const callDevices = rpc.declare({ object: 'network.device', method: 'status', expect: { '': {} } });
-const callDevice = rpc.declare({ object: 'network.device', method: 'status', params: [ 'name' ] });
-const callRadios = rpc.declare({ object: 'iwinfo', method: 'devices', expect: { devices: [] } });
-const callRadio = rpc.declare({ object: 'iwinfo', method: 'info', params: [ 'device' ] });
-const callServices = rpc.declare({ object: 'rc', method: 'list', expect: { '': {} } });
-const callStations = rpc.declare({ object: 'iwinfo', method: 'assoclist', params: [ 'device' ], expect: { results: [] } });
-const callLeases = rpc.declare({ object: 'luci-rpc', method: 'getDHCPLeases', expect: { dhcp_leases: [] } });
-const callHints = rpc.declare({ object: 'luci-rpc', method: 'getHostHints', expect: { '': {} } });
 const callWake = rpc.declare({ object: 'luci.wol', method: 'exec', params: [ 'name', 'args' ] });
 
 const SAMPLE_SECONDS = 3, SAMPLES = 60;
 const PING_SECONDS = 30, PINGS = 40;
-const LAYOUT_KEY = 'nx-home';
+const LAYOUT_KEY = 'nx-home2';
 
 /* Kept outside the view, so the history survives a visit to another page. */
 const pings = [];
 
 const CARDS = {
-	networks: _('Networks'), traffic: _('Internet traffic'), router: _('Router'), quality: _('Connection quality'),
-	ports: _('Cable ports'), security: _('Security check'), devices: _('Devices'), tools: _('Tools'),
-	shortcuts: _('Shortcuts'), services: _('Services')
+	map: _('Network map'), traffic: _('Internet traffic'), router: _('Router'), wifi: _('Wi-Fi health'), quality: _('Connection quality'),
+	security: _('Security check'), devices: _('Devices'), tools: _('Tools'), shortcuts: _('Shortcuts'), services: _('Services')
 };
 /* Only services people ask about, by what they do. */
 const SERVICES = {
@@ -44,49 +30,9 @@ const SERVICES = {
 	openvpn: 'OpenVPN', sqm: _('Traffic shaping (SQM)')
 };
 const SHORTCUTS = [
-	[ 'network/wireless', _('Wi-Fi names and passwords') ], [ 'network/network', _('Interfaces') ], [ 'network/dhcp', _('Fixed addresses') ],
-	[ 'network/firewall', _('Firewall and port forwards') ], [ 'system/package-manager', _('Software') ], [ 'system/flash', _('Backup and update') ],
-	[ 'status/logs', _('Logs') ], [ 'system/neodrics', _('Theme') ], [ 'system/reboot', _('Restart router') ]
+	[ 'network/wireless', _('Wi-Fi names and passwords') ], [ 'network/dhcp', _('Fixed addresses') ], [ 'network/firewall', _('Firewall and port forwards') ],
+	[ 'system/package-manager', _('Software') ], [ 'system/flash', _('Backup and update') ], [ 'status/logs', _('Logs') ], [ 'system/reboot', _('Restart router') ]
 ];
-const NS = 'http://www.w3.org/2000/svg';
-
-const soft = (promise, fallback) => L.resolveDefault(promise, fallback);
-
-function svg(tag, attrs, children) {
-	const node = document.createElementNS(NS, tag);
-	for (const key in attrs)
-		node.setAttribute(key, attrs[key]);
-	(children || []).forEach((child) => node.appendChild(child));
-	return node;
-}
-
-function toNumber(ip) {
-	return String(ip).split('.').reduce((sum, part) => sum * 256 + +part, 0);
-}
-
-function inSubnet(ip, net) {
-	const size = Math.pow(2, 32 - net.mask);
-	return Math.floor(toNumber(ip) / size) == Math.floor(toNumber(net.address) / size);
-}
-
-function speed(bits) {
-	if (bits >= 1e9) return [ (bits / 1e9).toFixed(2), 'Gbps' ];
-	if (bits >= 1e6) return [ (bits / 1e6).toFixed(bits >= 1e8 ? 0 : 1), 'Mbps' ];
-	return [ (bits / 1e3).toFixed(0), 'kbps' ];
-}
-
-function duration(seconds) {
-	const d = Math.floor(seconds / 86400), h = Math.floor(seconds % 86400 / 3600), m = Math.floor(seconds % 3600 / 60);
-	return d ? _('%d d %d h').format(d, h) : h ? _('%d h %d min').format(h, m) : _('%d min').format(m);
-}
-
-function pretty(name) {
-	return name.charAt(0).toUpperCase() + name.slice(1);
-}
-
-function band(mhz) {
-	return mhz > 5900 ? '6 GHz' : mhz > 4900 ? '5 GHz' : mhz ? '2.4 GHz' : '';
-}
 
 function readLayout() {
 	let saved = {};
@@ -109,181 +55,75 @@ function portsInclude(list, wanted) {
 	});
 }
 
-function strength(dbm) {
-	return dbm >= -60 ? [ 4, _('Excellent') ] : dbm >= -68 ? [ 3, _('Good') ] : dbm >= -76 ? [ 2, _('Fair') ] : [ 1, _('Weak') ];
-}
-
-function bars(level) {
-	return svg('svg', { viewBox: '0 0 18 14', 'class': 'nx-bars', 'aria-hidden': 'true' }, [ 1, 2, 3, 4 ].map((n) =>
-		svg('rect', { x: (n - 1) * 5, y: 14 - n * 3.5, width: 3, height: n * 3.5, rx: 1, 'class': n <= level ? 'on' : '' })));
-}
-
-/* Answers the question that matters: does the internet itself reply, not only the cable? */
-function checkInternet() {
-	const ask = (host) => soft(fs.exec('/bin/ping', [ '-c', '1', '-W', '2', host ]), { code: 1 });
-	const read = (res) => res.code === 0 ? +(/time=([\d.]+)/.exec(res.stdout || '')?.[1] ?? 0) : null;
-	return ask('1.1.1.1').then((res) => read(res) ?? ask('8.8.8.8').then(read));
-}
-
 return view.extend({
 	handleSave: null,
 	handleSaveApply: null,
 	handleReset: null,
 
 	load() {
-		uci.unload([ 'firewall', 'upnpd', 'luci-wol' ]);
-		return Promise.all([
-			soft(callBoard(), {}), ui.menu.load(),
-			...[ 'firewall', 'upnpd', 'luci-wol' ].map((name) => soft(uci.load(name)))
-		]);
+		return net.start([ 'firewall', 'upnpd', 'luci-wol' ]);
 	},
 
-	/* Wi-Fi names and encryption change rarely: ask once a minute. */
-	fetchSlow() {
-		return Promise.all([ soft(callRadios(), []), soft(callServices()) ]).then(([ names, services ]) => {
-			const aps = names.filter((name) => !name.includes('.sta'));
-			return Promise.all(aps.map((name) => soft(callRadio(name)))).then((infos) => {
-				this.services = services;
-				this.aps = aps.map((name, i) => ({ ifname: name, info: infos[i] || {} })).filter((ap) => ap.info.mode == 'Master' && ap.info.ssid);
-			});
-		});
-	},
-
-	fetchStatus() {
-		const aps = this.aps || [];
-		return Promise.all([
-			soft(callInfo(), {}), soft(callInterfaces(), []), soft(callDevices(), {}), soft(callLeases(), []), soft(callHints(), {}),
-			Promise.all(aps.map((ap) => soft(callStations(ap.ifname), []))),
-			soft(fs.read('/sys/class/thermal/thermal_zone0/temp')),
-			soft(fs.read('/proc/sys/net/netfilter/nf_conntrack_count')),
-			soft(fs.read('/proc/sys/net/netfilter/nf_conntrack_max')),
-			this.has('services/adblock') ? soft(fs.read('/var/run/adblock/adblock.runtime.json')) : null,
-			this.has('services/nlbw') ? soft(fs.exec('/usr/libexec/nlbwmon-action', [ 'download', '-g', 'mac', '-o', '-rx_bytes,-tx_bytes' ])) : null
-		]).then(([ info, ifaces, links, leases, hints, stations, temp, flows, flowsMax, adblock, usage ]) => ({
-			info, ifaces, links, leases, hints, stations, temp: temp ? +temp / 1000 : null, flows: +flows || null, flowsMax: +flowsMax || null,
-			adblock: this.json(adblock), usage: this.json(usage?.stdout)
-		}));
-	},
-
-	json(text) {
-		try { return text ? JSON.parse(text) : null; } catch (e) { return null; }
-	},
-
-	has(path) {
-		let node = this.tree?.children?.admin;
-		for (const part of path.split('/'))
-			node = node?.children?.[part];
-		return !!node;
-	},
-
-	/* Sort the raw answers into networks and devices. */
-	digest(raw) {
-		const aps = (this.aps || []).map((ap, i) => ({
-			ssid: ap.info.ssid, band: band(ap.info.frequency), stations: raw.stations[i] || [],
-			bridge: Object.keys(raw.links).find((name) => L.toArray(raw.links[name]['bridge-members']).includes(ap.ifname)) || ap.ifname
-		}));
-		const wan = raw.ifaces.find((i) => (i.route || []).some((r) => r.target == '0.0.0.0' && r.mask === 0));
-		const networks = raw.ifaces
-			.filter((i) => i.interface != 'loopback' && i.proto == 'static' && i != wan && i['ipv4-address']?.length)
-			.map((i, index) => ({
-				id: i.interface, name: pretty(i.interface), device: i.l3_device || i.device, up: i.up, net: i['ipv4-address'][0], slot: index % 3 + 1,
-				ssids: [ ...new Set(aps.filter((ap) => ap.bridge == (i.l3_device || i.device)).map((ap) => ap.ssid)) ], devices: []
-			}));
-
-		const used = {};
-		if (Array.isArray(raw.usage?.columns) && Array.isArray(raw.usage.data)) {
-			const col = (name) => raw.usage.columns.indexOf(name);
-			raw.usage.data.forEach((row) => {
-				const mac = String(row[col('mac')]).toUpperCase();
-				used[mac] = (used[mac] || 0) + row[col('rx_bytes')] + row[col('tx_bytes')];
-			});
-		}
-
-		const wifi = {};
-		aps.forEach((ap) => ap.stations.forEach((st) => { wifi[st.mac.toUpperCase()] = { signal: st.signal, band: ap.band, ssid: ap.ssid, bridge: ap.bridge }; }));
-
-		const devices = {};
-		raw.leases.forEach((lease) => {
-			const mac = lease.macaddr.toUpperCase();
-			devices[mac] = { mac, ip: lease.ipaddr, name: lease.hostname || raw.hints[mac]?.name };
-		});
-		Object.keys(wifi).forEach((mac) => {
-			devices[mac] = devices[mac] || { mac, ip: L.toArray(raw.hints[mac]?.ipaddrs)[0], name: raw.hints[mac]?.name };
-		});
-
-		const list = Object.values(devices).map((dev) => {
-			dev.wifi = wifi[dev.mac];
-			dev.used = used[dev.mac];
-			dev.network = networks.find((n) => dev.ip && inSubnet(dev.ip, n.net)) || networks.find((n) => n.device == dev.wifi?.bridge);
-			dev.network?.devices.push(dev);
-			return dev;
-		}).filter((dev) => dev.network);
-
-		list.sort((a, b) => a.network.slot - b.network.slot || (toNumber(a.ip || 0) - toNumber(b.ip || 0)));
-		return { wan, networks, devices: list, hasUsage: !!raw.usage?.columns };
-	},
-
-	render([ board, tree ]) {
-		this.tree = tree;
-		this.board = board;
+	render() {
+		net.title(_('Home'));
 		this.samples = [];
-		this.filter = 'all';
-		this.query = '';
 		this.layout = readLayout();
-
-		/* The menu entry has no title (see menu-neodrics.js), so the page names itself. */
-		document.title = [ board.hostname || 'OpenWrt', _('Home') ].join(' | ');
-		const heading = document.querySelector('.fs-title-main');
-		if (heading)
-			heading.textContent = _('Home');
-
+		const refresh = () => net.fetchAll().then((next) => this.update(next));
 		const card = (cls) => E('section', { 'class': 'nx-card ' + cls });
+		this.topo = map.create({ onChange: refresh, onPick: (id) => {
+			this.list.filter(this.list.current() == id ? 'all' : id);
+			this.topo.select(this.list.current());
+			if (this.list.current() != 'all')
+				this.list.node.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+		} });
+		this.list = devices.create({ short: true, onChange: refresh, onFilter: (id) => this.topo.select(id) });
 		this.el = {
-			networks: E('section', { 'class': 'nx-map nx-full', 'aria-label': _('Networks') }),
-			traffic: this.renderTraffic(),
-			router: card(''), quality: card(''), ports: card(''), security: card(''),
-			devices: this.renderDeviceFrame(),
-			tools: E('section', { 'class': 'nx-tools nx-full', 'aria-label': _('Tools') }),
-			shortcuts: card('nx-wide'), services: card('')
+			map: E('section', { 'class': 'nx-card nx-full' }, [ E('div', { 'class': 'nx-head' }, [ E('h2', {}, [ _('Network map') ]), E('a', { 'href': L.url('admin/netmap') }, [ _('Show every device') ]) ]), this.topo.node ]),
+			traffic: this.renderTraffic(), router: card(''), wifi: card('nx-wide'), quality: card(''), security: card('nx-security'), devices: this.list.node,
+			tools: E('section', { 'class': 'nx-tools nx-full', 'aria-label': _('Tools') }), shortcuts: card('nx-wide'), services: card('')
 		};
-		this.status = E('section', { 'class': 'nx-status' });
+		this.hero = E('section', { 'class': 'nx-card nx-hero' });
+		this.tiles = E('section', { 'class': 'nx-tiles', 'aria-label': _('In numbers') });
 		this.grid = E('div', { 'class': 'nx-grid' });
 		this.editor = E('section', { 'class': 'nx-card nx-editor', 'id': 'nx-editor', 'hidden': '' });
-		this.editButton = E('button', { 'type': 'button', 'class': 'btn cbi-button', 'aria-expanded': 'false', 'aria-controls': 'nx-editor', 'click': () => {
+		this.editButton = E('button', { 'type': 'button', 'class': 'btn cbi-button nx-change', 'aria-expanded': 'false', 'aria-controls': 'nx-editor', 'click': () => {
 			this.editor.hidden = !this.editor.hidden;
 			this.editButton.setAttribute('aria-expanded', String(!this.editor.hidden));
+			if (!this.editor.hidden)
+				this.editor.scrollIntoView({ block: 'nearest' });
 		} }, [ _('Change layout') ]);
 
-		return this.fetchSlow().then(() => Promise.all([ this.fetchStatus(), this.ping() ])).then(([ raw ]) => {
-			this.update(raw);
+		return Promise.all([ net.fetchAll(), this.ping() ]).then(([ data ]) => {
+			this.update(data);
 			this.renderEditor();
 			this.arrange();
 			poll.add(() => this.sample(), SAMPLE_SECONDS);
-			poll.add(() => this.fetchStatus().then((next) => this.update(next)), 10);
-			poll.add(() => this.ping().then(() => { this.renderStatus(); this.renderQuality(); }), PING_SECONDS);
-			poll.add(() => this.fetchSlow(), 60);
-			return E('div', { 'class': 'nx-home' }, [ E('div', { 'class': 'nx-hero' }, [ this.status, this.editButton ]), this.editor, this.grid ]);
+			poll.add(refresh, 10);
+			poll.add(() => this.ping().then(() => { this.renderHero(); this.renderQuality(); }), PING_SECONDS);
+			poll.add(net.fetchSlow, 60);
+			return E('div', { 'class': 'nx-home' }, [ this.hero, this.tiles, this.grid, this.editor, this.editButton ]);
 		});
 	},
 
 	ping() {
-		return checkInternet().then((ms) => {
+		return net.ping().then((ms) => {
 			pings.push(ms);
 			if (pings.length > PINGS)
 				pings.shift();
+			this.topo.reach(ms != null);
 		});
 	},
 
-	update(raw) {
-		this.raw = raw;
-		this.data = this.digest(raw);
-		this.renderStatus();
-		this.renderMap();
+	update(data) {
+		this.data = data;
+		this.renderHero();
+		this.renderTiles();
+		this.topo.update(data);
+		this.list.update(data);
 		this.renderRouter();
+		this.renderWifi();
 		this.renderQuality();
-		this.renderPorts();
 		this.renderSecurity();
-		this.renderDevices();
 		this.renderTools();
 		this.renderShortcuts();
 		this.renderServices();
@@ -317,9 +157,8 @@ return view.extend({
 			this.editor.querySelector('[data-key="%s"]'.format(focus))?.focus();
 	},
 
-	renderStatus() {
-		const wan = this.data?.wan;
-		const address = wan?.['ipv4-address']?.[0]?.address;
+	renderHero() {
+		const { wan, upstream, accessPoint } = this.data, board = net.board();
 		const delay = pings[pings.length - 1];
 		let state, title, text;
 
@@ -328,40 +167,36 @@ return view.extend({
 		else if (delay == null)
 			[ state, title, text ] = [ 'warn', _('Connected, but the internet is not answering'), _('The cable and address are fine, so the fault is probably at your provider.') ];
 		else
-			[ state, title, text ] = [ 'good', _('Internet is working'), _('Answers in %d ms. Connected for %s. Address %s.').format(Math.round(delay), duration(wan.uptime), address || '-') ];
+			[ state, title, text ] = [ 'good', _('Internet is working'), _('Answers in %d ms. Connected for %s.').format(Math.round(delay), net.duration(wan.uptime)) ];
 
-		if (this.shown == title + text)
+		const facts = [
+			[ accessPoint ? _('Address') : _('Internet address'), wan?.['ipv4-address']?.[0]?.address ],
+			[ _('IPv6'), this.data.ipv6 ],
+			[ upstream ? upstream.name : null, upstream?.ip ],
+			[ _('This router'), location.hostname ]
+		].filter((f) => f[0] && f[1]);
+		const now = JSON.stringify([ title, text, facts ]);
+		if (this.shown == now)
 			return;
 		/* Only a change of state is read out, not every new delay. */
-		this.status.setAttribute('aria-live', this.state && this.state != state ? 'polite' : 'off');
+		const live = this.state && this.state != state ? 'polite' : 'off';
 		this.state = state;
-		this.shown = title + text;
-		this.status.className = 'nx-status ' + state;
-		this.status.replaceChildren(E('span', { 'class': 'nx-mark', 'aria-hidden': 'true' }, [ state == 'good' ? '✓' : '!' ]),
-			E('div', {}, [ E('h2', {}, [ title ]), E('p', {}, [ text ]) ]));
+		this.shown = now;
+		this.hero.replaceChildren(
+			E('div', { 'class': 'nx-me' }, [ E('span', { 'class': 'nx-tile big' }, [ net.icon('router') ]), E('div', {}, [ E('b', {}, [ board.hostname || 'OpenWrt' ]), E('small', {}, [ [ board.model, board.release?.version ].filter((v) => v).join(', ') ]) ]) ]),
+			E('div', { 'class': 'nx-status ' + state, 'aria-live': live }, [ E('span', { 'class': 'nx-mark', 'aria-hidden': 'true' }, [ state == 'good' ? '✓' : '!' ]), E('div', {}, [ E('h2', {}, [ title ]), E('p', {}, [ text ]) ]) ]),
+			E('dl', { 'class': 'nx-facts' }, facts.flatMap(([ k, v ]) => [ E('dt', {}, [ k ]), E('dd', { 'class': 'nx-mono' }, [ v ]) ])));
 	},
 
-	renderMap() {
-		const focus = [ ...this.el.networks.children ].indexOf(document.activeElement);
-		this.el.networks.replaceChildren(...this.data.networks.map((n) => E('button', {
-			'type': 'button',
-			'class': 'nx-net n%d'.format(n.slot),
-			'aria-pressed': String(this.filter == n.id),
-			'click': () => this.setFilter(this.filter == n.id ? 'all' : n.id)
-		}, [
-			E('span', { 'class': 'nx-netname' }, [ n.name ]),
-			E('span', { 'class': 'nx-count' }, [ String(n.devices.length) ]),
-			E('span', { 'class': 'nx-sub' }, [ n.devices.length == 1 ? _('device') : _('devices') ]),
-			E('span', { 'class': 'nx-ssid' }, [ n.ssids.length ? _('Wi-Fi: %s').format(n.ssids.join(', ')) : _('Cable only') ]),
-			E('span', { 'class': 'nx-ssid nx-mono' }, [ '%s/%d'.format(n.net.address, n.net.mask) ])
-		])));
-		this.el.networks.children[focus]?.focus();
-	},
-
-	setFilter(id) {
-		this.filter = id;
-		this.renderMap();
-		this.renderDevices();
+	renderTiles() {
+		const { devices: list, routers, upstream, info, temp } = this.data;
+		const tile = (value, unit, label) => value == null ? '' : E('div', { 'class': 'nx-card' }, [ E('b', {}, [ String(value) ]), unit ? E('small', {}, [ ' ' + unit ]) : '', E('span', {}, [ label ]) ]);
+		const up = info.uptime || 0;
+		this.tiles.replaceChildren(
+			tile(list.filter((d) => d.online).length, null, _('devices connected')),
+			tile(routers.length + 1 + (upstream ? 1 : 0), null, _('routers in the network')),
+			tile(up ? net.duration(up) : null, null, _('since the router started')),
+			tile(temp ? Math.round(temp) : null, '°C', _('temperature')));
 	},
 
 	renderTraffic() {
@@ -387,26 +222,25 @@ return view.extend({
 		return E('section', { 'class': 'nx-card nx-wide' }, [
 			E('h2', {}, [ _('Internet traffic') ]),
 			E('div', { 'class': 'nx-rates' }, [ this.rates.rx, this.rates.tx ]),
-			this.plot
+			this.plot, this.total = E('p', { 'class': 'nx-note' }, [])
 		]);
 	},
 
+	/* One question to the router feeds the graph and every speed on the map. */
 	sample() {
-		const dev = this.data?.wan?.l3_device;
-		if (!dev)
-			return;
-		return soft(callDevice(dev), {}).then((res) => {
-			const now = performance.now() / 1000, s = res.statistics || {}, last = this.last;
-			this.last = { now, rx: s.rx_bytes, tx: s.tx_bytes };
-			if (s.rx_bytes == null || last?.rx == null || s.rx_bytes < last.rx || s.tx_bytes < last.tx)
+		const data = this.data;
+		return net.fetchLinks().then((links) => {
+			const now = net.speeds(data, links), point = now.wan, s = links[data.wanDevice]?.statistics;
+			this.topo.live(now);
+			if (s)
+				this.total.textContent = _('Since the router started: %s down, %s up').format('%1024.1mB'.format(s.rx_bytes), '%1024.1mB'.format(s.tx_bytes));
+			if (!point)
 				return;
-			const span = now - last.now;
-			const point = { rx: Math.max(0, (s.rx_bytes - last.rx) * 8 / span), tx: Math.max(0, (s.tx_bytes - last.tx) * 8 / span) };
 			this.samples.push(point);
 			if (this.samples.length > SAMPLES)
 				this.samples.shift();
 			for (const key of [ 'rx', 'tx' ]) {
-				const [ number, unit ] = speed(point[key]);
+				const [ number, unit ] = net.speed(point[key]);
 				this.rates[key].querySelector('b').textContent = number;
 				this.rates[key].querySelector('small').textContent = unit;
 			}
@@ -429,14 +263,14 @@ return view.extend({
 		const parts = [];
 
 		[ 0, .5, 1 ].forEach((f) => {
-			const label = svg('text', { x: 0, y: y(top * f) - 4 });
-			label.textContent = f ? speed(top * f).join(' ') : '';
-			parts.push(svg('line', { x1: 0, x2: W, y1: y(top * f), y2: y(top * f), 'class': 'grid' }), label);
+			const label = net.svg('text', { x: 0, y: y(top * f) - 4 });
+			label.textContent = f ? net.speed(top * f).join(' ') : '';
+			parts.push(net.svg('line', { x1: 0, x2: W, y1: y(top * f), y2: y(top * f), 'class': 'grid' }), label);
 		});
-		parts.push(svg('path', { d: line('rx') + 'L%s %sL%s %sZ'.format(x(data.length - 1), y(0), x(0), y(0)), 'class': 'rx fill' }));
-		parts.push(svg('path', { d: line('rx'), 'class': 'rx line' }), svg('path', { d: line('tx'), 'class': 'tx line' }));
+		parts.push(net.svg('path', { d: line('rx') + 'L%s %sL%s %sZ'.format(x(data.length - 1), y(0), x(0), y(0)), 'class': 'rx fill' }));
+		parts.push(net.svg('path', { d: line('rx'), 'class': 'rx line' }), net.svg('path', { d: line('tx'), 'class': 'tx line' }));
 		[ [ 0, 'start', _('3 min ago') ], [ W, 'end', _('now') ] ].forEach(([ at, anchor, text ]) => {
-			const label = svg('text', { x: at, y: H - 4, 'text-anchor': anchor });
+			const label = net.svg('text', { x: at, y: H - 4, 'text-anchor': anchor });
 			label.textContent = text;
 			parts.push(label);
 		});
@@ -444,41 +278,55 @@ return view.extend({
 		const index = this.hover == null ? -1 : this.hover - first;
 		const point = data[index];
 		if (point) {
-			parts.push(svg('line', { x1: x(index), x2: x(index), y1: 6, y2: y(0), 'class': 'cross' }));
-			[ 'rx', 'tx' ].forEach((key) => parts.push(svg('circle', { cx: x(index), cy: y(point[key]), r: 4, 'class': key + ' dot' })));
+			parts.push(net.svg('line', { x1: x(index), x2: x(index), y1: 6, y2: y(0), 'class': 'cross' }));
+			[ 'rx', 'tx' ].forEach((key) => parts.push(net.svg('circle', { cx: x(index), cy: y(point[key]), r: 4, 'class': key + ' dot' })));
 			this.tip.replaceChildren(
 				E('small', {}, [ _('%d seconds ago').format((data.length - 1 - index) * SAMPLE_SECONDS) ]),
-				E('div', { 'class': 'rx' }, [ E('b', {}, [ speed(point.rx).join(' ') ]), ' ', _('Download') ]),
-				E('div', { 'class': 'tx' }, [ E('b', {}, [ speed(point.tx).join(' ') ]), ' ', _('Upload') ]));
+				E('div', { 'class': 'rx' }, [ E('b', {}, [ net.speed(point.rx).join(' ') ]), ' ', _('Download') ]),
+				E('div', { 'class': 'tx' }, [ E('b', {}, [ net.speed(point.tx).join(' ') ]), ' ', _('Upload') ]));
 			this.tip.style.left = Math.min(Math.max(x(index), 80), W - 80) + 'px';
 		}
 		this.tip.hidden = !point;
-		this.plot.replaceChildren(svg('svg', { viewBox: '0 0 %d %d'.format(W, H), width: W, height: H, 'aria-hidden': 'true' }, parts), this.tip);
+		this.plot.replaceChildren(net.svg('svg', { viewBox: '0 0 %d %d'.format(W, H), width: W, height: H, 'aria-hidden': 'true' }, parts), this.tip);
 	},
 
 	renderRouter() {
-		const { info, temp } = this.raw;
-		const meter = (label, used, text) => E('div', { 'class': 'nx-meter' + (used > .9 ? ' high' : '') }, [
-			E('span', {}, [ label ]), E('b', {}, [ text ]),
-			E('div', { 'role': 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(used * 100) }, [
-				E('i', { 'style': 'width:%d%%'.format(Math.min(100, Math.max(2, used * 100))) }) ])
-		]);
+		const { info, cpu, flows, flowsMax } = this.data;
 		const ratio = (part, whole) => whole ? Math.min(1, Math.max(0, part / whole)) : null;
+		const R = 15.9155;	/* a circle of length 100 */
+		const ring = (label, used, text) => used == null ? '' : E('div', { 'class': 'nx-ring' + (used > .9 ? ' high' : ''), 'role': 'img', 'aria-label': '%s: %s'.format(label, text) }, [
+			net.svg('svg', { viewBox: '0 0 36 36', 'aria-hidden': 'true' }, [ net.svg('circle', { cx: 18, cy: 18, r: R }), net.svg('circle', { cx: 18, cy: 18, r: R, 'class': 'on', 'stroke-dasharray': '%d 100'.format(Math.max(1, used * 100)), transform: 'rotate(-90 18 18)' }) ]),
+			E('b', {}, [ text ]), E('span', {}, [ label ]) ]);
+		const percent = (v) => '%d%%'.format(v * 100);
 		const memory = info.memory ? ratio(info.memory.total - (info.memory.available ?? info.memory.free), info.memory.total) : null;
-		const disk = info.root ? ratio(info.root.used, info.root.total) : null;
-		const flows = ratio(this.raw.flows, this.raw.flowsMax);
-		const facts = [
-			[ _('Running for'), info.uptime ? duration(info.uptime) : null ],
-			[ _('Temperature'), temp ? '%d °C'.format(temp) : null ],
-			[ _('Version'), this.board.release?.version ],
-			[ _('Model'), this.board.model ]
-		].filter((f) => f[1]);
+		const disk = info.root ? ratio(info.root.used, info.root.total) : null, load = ratio(flows, flowsMax);
+		const high = [ [ cpu, _('The processor is very busy.') ], [ memory, _('Memory is nearly full.') ], [ disk, _('Storage is nearly full.') ], [ load, _('Very many connections are open.') ] ].filter(([ v ]) => v > .9).map((v) => v[1]);
+		this.el.router.replaceChildren(E('h2', {}, [ _('Router') ]), E('div', { 'class': 'nx-rings' }, [
+			ring(_('Processor'), cpu, percent(cpu || 0)), ring(_('Memory'), memory, percent(memory || 0)), ring(_('Storage'), disk, percent(disk || 0)), ring(_('Connections'), load, String(flows || 0)) ]),
+			E('p', { 'class': 'nx-note' }, [ high.join(' ') || _('Plenty of room left.') ]));
+	},
 
-		this.el.router.replaceChildren(E('h2', {}, [ _('Router') ]),
-			memory != null ? meter(_('Memory'), memory, '%d%%'.format(memory * 100)) : '',
-			disk != null ? meter(_('Storage'), disk, '%d%%'.format(disk * 100)) : '',
-			flows != null ? meter(_('Open connections'), flows, '%d'.format(this.raw.flows)) : '',
-			E('dl', { 'class': 'nx-facts' }, facts.flatMap(([ k, v ]) => [ E('dt', {}, [ k ]), E('dd', {}, [ v ]) ])));
+	/* From the radios' own counters. Nothing here scans or changes the Wi-Fi. */
+	renderWifi() {
+		const { radios, devices: list, routers } = this.data, el = this.el.wifi;
+		el.hidden = !radios.length;
+		if (el.hidden || el.contains(document.activeElement))
+			return;
+		const word = (load) => load < .4 ? _('Quiet') : load < .7 ? _('Busy') : _('Very busy');
+		const far = list.filter((d) => d.wifi?.signal < -76).map((d) => d.name || d.ip || d.mac);
+		const loose = routers.filter((b) => b.links[0]?.signal < -70).map((b) => b.name);
+		const full = radios.filter((r) => r.load >= .7).map((r) => r.band);
+		const advice = [
+			loose.length ? _('The Wi-Fi link to %s is not strong. Move it closer, or use a cable.').format(loose.join(', ')) : null,
+			far.length ? _('Weak signal: %s. A closer access point would help.').format(far.join(', ')) : null,
+			full.length ? _('The %s channel is very busy. Neighbours may be using it too; another channel can help.').format(full.join(', ')) : null
+		].filter((t) => t);
+		el.replaceChildren(E('h2', {}, [ _('Wi-Fi health') ]), E('ul', { 'class': 'nx-radios' }, radios.map((r) => E('li', {}, [
+			E('b', {}, [ r.band ]), E('span', {}, [ [ _('channel %d').format(r.channel), r.width ? r.width + ' MHz' : null, r.users == 1 ? _('1 connected') : _('%d connected').format(r.users) ].filter((v) => v).join(', ') ]),
+			r.load == null ? '' : E('div', { 'class': 'nx-meter' + (r.load >= .7 ? ' high' : '') }, [ E('div', { 'role': 'progressbar', 'aria-label': _('Channel in use, %s').format(r.band), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(r.load * 100) }, [ E('i', { 'style': 'width:%d%%'.format(Math.max(2, r.load * 100)) }) ]),
+				E('small', {}, [ _('%s, channel in use %d%% of the time').format(word(r.load), r.load * 100) ]) ])
+		]))), advice.length ? E('ul', { 'class': 'nx-checks' }, advice.map((t) => E('li', { 'class': 'warn' }, [ E('span', { 'class': 'nx-mark', 'aria-hidden': 'true' }, [ '!' ]), E('span', {}, [ t ]) ])))
+			: E('p', { 'class': 'nx-note' }, [ _('Every signal is fine.') ]));
 	},
 
 	renderQuality() {
@@ -493,27 +341,6 @@ return view.extend({
 			})),
 			E('p', { 'class': 'nx-note' }, [ pings.length < 2 ? _('Checked every 30 seconds while this page is open.')
 				: _('%d checks, %d without an answer. Slowest %d ms.').format(pings.length, lost, ok.length ? Math.max(...ok) : 0) ]));
-	},
-
-	renderPorts() {
-		const { links } = this.raw, { networks, wan } = this.data;
-		const ports = Object.keys(links).filter((name) => /^(wan|lan|eth|sfp|port)\d*$/.test(name)
-			&& (links[name]['link-supported']?.length || links[name].speed) && !(name == 'eth0' && links.wan))
-			.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-		const known = ports.length > 0;
-		this.el.ports.hidden = !known;
-		if (!known)
-			return;
-		this.el.ports.replaceChildren(E('h2', {}, [ _('Cable ports') ]), E('ul', { 'class': 'nx-ports' }, ports.map((name) => {
-			const link = links[name], rate = parseInt(link.speed);
-			const net = networks.find((n) => n.device == name || L.toArray(links[n.device]?.['bridge-members']).includes(name));
-			const isWan = wan && (wan.device == name || wan.l3_device == name);
-			return E('li', { 'class': (net ? 'n' + net.slot : '') + (link.carrier ? ' up' : '') }, [
-				E('b', {}, [ name.toUpperCase() ]),
-				E('span', {}, [ isWan ? _('Internet') : net ? net.name : _('Not used') ]),
-				E('small', {}, [ !link.carrier ? _('No cable') : rate >= 1000 ? '%s Gbps'.format(rate / 1000) : rate > 0 ? '%d Mbps'.format(rate) : _('Connected') ])
-			]);
-		})));
 	},
 
 	/* Reads the firewall rules and the Wi-Fi encryption; changes nothing. */
@@ -533,10 +360,11 @@ return view.extend({
 			add(open ? 'info' : 'good', open ? (open == 1 ? _('Open to the internet: 1 port forward') : _('Open to the internet: %d port forwards').format(open)) : _('No ports are open to the internet'), 'network/firewall');
 		}
 
-		if (this.aps?.length) {
+		const aps = net.radios().filter((r) => !r.bridgeLink && r.info.mode == 'Master' && r.info.ssid);
+		if (aps.length) {
 			const name = (list) => [ ...new Set(list.map((ap) => ap.info.ssid)) ].join(', ');
-			const open = this.aps.filter((ap) => ap.info.encryption && !ap.info.encryption.enabled);
-			const old = this.aps.filter((ap) => ap.info.encryption?.enabled && (ap.info.encryption.wep || L.toArray(ap.info.encryption.wpa).includes(1)));
+			const open = aps.filter((ap) => ap.info.encryption && !ap.info.encryption.enabled);
+			const old = aps.filter((ap) => ap.info.encryption?.enabled && (ap.info.encryption.wep || L.toArray(ap.info.encryption.wpa).includes(1)));
 			if (open.length)
 				add('warn', _('Wi-Fi without a password: %s').format(name(open)), 'network/wireless');
 			if (old.length)
@@ -553,30 +381,32 @@ return view.extend({
 
 	renderSecurity() {
 		const checks = this.securityChecks(), bad = checks.filter((c) => c.level == 'bad' || c.level == 'warn').length;
+		const fresh = this.data.devices.filter((d) => d.isNew), el = this.el.security;
 		const mark = { good: '✓', info: 'i', warn: '!', bad: '!' }, word = { good: _('OK'), info: _('Note'), warn: _('Warning'), bad: _('Danger') };
-		this.el.security.hidden = !checks.length;
-		if (this.el.security.contains(document.activeElement))
+		el.hidden = !checks.length && !fresh.length;
+		if (el.contains(document.activeElement))
 			return;
-		this.el.security.replaceChildren(E('h2', {}, [ _('Security check') ]),
+		el.replaceChildren(E('h2', {}, [ _('Security check') ]),
 			E('p', { 'class': 'nx-note' }, [ bad ? _('%d to look at').format(bad) : _('Nothing to fix') ]),
+			fresh.length ? E('div', { 'class': 'nx-fresh' }, [ E('b', {}, [ fresh.length == 1 ? _('1 new device') : _('%d new devices').format(fresh.length) ]), E('p', {}, [ fresh.map((d) => d.name || d.ip || d.mac).join(', ') ]),
+				E('button', { 'type': 'button', 'class': 'btn cbi-button', 'click': (ev) => { ev.target.blur(); net.learn(fresh); fresh.forEach((d) => { d.isNew = false; }); this.renderSecurity(); this.list.update(this.data); } }, [ _('I know them') ]) ]) : '',
 			E('ul', { 'class': 'nx-checks' }, checks.map((c) => E('li', { 'class': c.level }, [
 				E('span', { 'class': 'nx-mark', 'role': 'img', 'aria-label': word[c.level] }, [ mark[c.level] ]),
-				this.has(c.path) ? E('a', { 'href': L.url('admin', c.path) }, [ c.text ]) : E('span', {}, [ c.text ])
+				net.has(c.path) ? E('a', { 'href': L.url('admin', c.path) }, [ c.text ]) : E('span', {}, [ c.text ])
 			]))));
 	},
 
 	renderShortcuts() {
-		if (this.el.shortcuts.firstChild)
-			return;
-		this.el.shortcuts.replaceChildren(E('h2', {}, [ _('Shortcuts') ]), E('div', { 'class': 'nx-links' },
-			SHORTCUTS.filter(([ path ]) => this.has(path)).map(([ path, label ]) => E('a', { 'class': 'btn cbi-button', 'href': L.url('admin', path) }, [ label ]))));
+		if (!this.el.shortcuts.firstChild)
+			this.el.shortcuts.replaceChildren(E('h2', {}, [ _('Shortcuts') ]), E('div', { 'class': 'nx-links' },
+				SHORTCUTS.filter(([ path ]) => net.has(path)).map(([ path, label ]) => E('a', { 'class': 'btn cbi-button', 'href': L.url('admin', path) }, [ label ]))));
 	},
 
 	renderServices() {
-		const list = this.services ? Object.keys(SERVICES).filter((name) => this.services[name]) : [];
+		const list = net.services() ? Object.keys(SERVICES).filter((name) => net.services()[name]) : [];
 		this.el.services.hidden = !list.length;
 		this.el.services.replaceChildren(E('h2', {}, [ _('Services') ]), E('ul', { 'class': 'nx-checks' }, list.map((name) => {
-			const s = this.services[name];
+			const s = net.services()[name];
 			/* Some services only set things up and stop; for them "on at start" is the whole answer. */
 			const oneshot = s.running == null || [ 'firewall', 'sqm' ].includes(name);
 			const on = oneshot ? s.enabled : s.running;
@@ -587,66 +417,21 @@ return view.extend({
 		})));
 	},
 
-	renderDeviceFrame() {
-		this.chips = E('div', { 'class': 'nx-chips' });
-		this.list = E('div', {});
-		return E('section', { 'class': 'nx-card nx-devices nx-full' }, [
-			E('div', { 'class': 'nx-head' }, [ E('h2', {}, [ _('Devices') ]), this.chips,
-				E('input', { 'type': 'search', 'class': 'cbi-input-text', 'placeholder': _('Find a name or address'), 'aria-label': _('Find a name or address'), 'input': (ev) => {
-					this.query = ev.target.value.trim().toLowerCase();
-					this.renderDevices();
-				} }) ]),
-			this.list,
-			E('p', { 'class': 'nx-note' }, [ _('A device stays on this list until its address expires, even after it is switched off.') ])
-		]);
-	},
-
-	renderDevices() {
-		const { networks, devices, hasUsage } = this.data;
-		const shown = devices.filter((d) => (this.filter == 'all' || d.network.id == this.filter)
-			&& (!this.query || [ d.name, d.ip, d.mac ].some((v) => String(v || '').toLowerCase().includes(this.query))));
-		const chip = (id, label, count, slot) => E('button', {
-			'type': 'button', 'class': 'nx-chip' + (slot ? ' n' + slot : ''), 'aria-pressed': String(this.filter == id), 'click': () => this.setFilter(id)
-		}, [ label, ' ', E('span', {}, [ String(count) ]) ]);
-
-		const rows = shown.map((d) => {
-			const level = d.wifi ? strength(d.wifi.signal) : null;
-			return E('tr', {}, [
-				E('td', {}, [ E('b', {}, [ d.name || _('Unnamed device') ]), E('small', { 'class': 'nx-mono' }, [ d.mac ]) ]),
-				E('td', { 'data-title': _('Network') }, [ E('span', { 'class': 'nx-tag n' + d.network.slot }, [ d.network.name ]) ]),
-				E('td', { 'class': 'nx-mono', 'data-title': _('Address') }, [ d.ip || '–' ]),
-				E('td', { 'data-title': _('Connection') }, level
-					? [ bars(level[0]), E('span', { 'title': '%d dBm'.format(d.wifi.signal) }, [ '%s, %s'.format(level[1], d.wifi.band) ]) ]
-					: [ _('Cable or another access point') ]),
-				hasUsage ? E('td', { 'class': 'nx-num', 'data-title': _('Data this month') }, [ d.used ? '%1024.1mB'.format(d.used) : '–' ]) : ''
-			]);
-		});
-
-		const focus = [ ...this.chips.children ].indexOf(document.activeElement);
-		this.chips.replaceChildren(chip('all', _('All'), devices.length), ...networks.map((n) => chip(n.id, n.name, n.devices.length, n.slot)));
-		this.chips.children[focus]?.focus();
-		this.list.replaceChildren(rows.length ? E('table', {}, [
-			E('thead', {}, [ E('tr', {}, [ _('Name'), _('Network'), _('Address'), _('Connection'), hasUsage ? _('Data this month') : null ].filter((t) => t)
-				.map((t, i) => E('th', { 'scope': 'col', 'class': i == 4 ? 'nx-num' : '' }, [ t ]))) ]),
-			E('tbody', {}, rows)
-		]) : E('p', { 'class': 'nx-none' }, [ this.query ? _('No device matches.') : _('No devices here right now.') ]));
-	},
-
 	renderTools() {
 		const tool = (title, text, actions) => E('section', { 'class': 'nx-card nx-tool' }, [ E('h2', {}, [ title ]), E('div', { 'class': 'nx-tooltext' }, text), E('div', { 'class': 'nx-actions' }, actions) ]);
 		const open = (label, path) => E('a', { 'class': 'btn cbi-button', 'href': L.url('admin', path) }, [ label ]);
 		const missing = (title, text, pkg) => tool(title, [ text ], [ E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/system/package-manager') + '?query=' + pkg }, [ _('Find add-on') ]) ]);
 		const out = [];
 
-		const ads = this.raw.adblock;
-		if (this.has('services/adblock'))
+		const ads = this.data.adblock;
+		if (net.has('services/adblock'))
 			out.push(tool(_('Ad blocker'), ads?.adblock_status == 'enabled'
 				? [ E('b', {}, [ ads.blocked_domains ]), ' ', _('ad and tracker addresses blocked') ]
 				: [ _('Not blocking right now.') ], [ open(_('Open ad blocker'), 'services/adblock') ]));
 		else
 			out.push(missing(_('Ad blocker'), _('Blocks ads for every device on your networks.'), 'luci-app-adblock'));
 
-		if (this.has('services/wol')) {
+		if (net.has('services/wol')) {
 			const targets = uci.sections('luci-wol', 'wol-target').filter((t) => t.mac);
 			out.push(tool(_('Wake a computer'), [ targets.length ? _('Switch on a computer that is asleep or off.') : _('Add your servers once, then start them from here.') ], [
 				...targets.map((t) => E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, 'wake', t) }, [ t.name || t.mac ])),
@@ -656,12 +441,12 @@ return view.extend({
 		else
 			out.push(missing(_('Wake a computer'), _('Switches on servers over the network.'), 'luci-app-wol'));
 
-		if (this.has('services/nlbw'))
+		if (net.has('services/nlbw'))
 			out.push(tool(_('Data use'), [ _('Counts how much data each device uses.') ], [ open(_('Open data use'), 'services/nlbw') ]));
 		else
 			out.push(missing(_('Data use'), _('Shows how much data each device uses.'), 'luci-app-nlbwmon'));
 
-		if (this.has('services/ttyd'))
+		if (net.has('services/ttyd'))
 			out.push(tool(_('Terminal'), [ _('Command line for this router. Asks for the password.') ], [ open(_('Open terminal'), 'services/ttyd') ]));
 		else
 			out.push(missing(_('Terminal'), _('Command line for this router in the browser.'), 'luci-app-ttyd'));

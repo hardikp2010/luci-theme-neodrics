@@ -3,6 +3,7 @@
 'require ui';
 'require nx-fit as fit';
 'require nx-prefs as prefs';
+'require nx-side as side';
 'require nx-menutree as tree';
 
 /* The chrome around the content: the main menu, the mode menu, the section tabs, the rail toggle
@@ -302,6 +303,8 @@ function clusterFitsBrandRow(bar, menu) {
 /* Null prototype: `ICONS[key]` is keyed by a menu node name a third-party package picks, and on a
  * plain literal a node called `constructor` or `__proto__` resolves out of Object.prototype. */
 const ICONS = Object.assign(Object.create(null), {
+	netmap: '<path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4"/>',
+	devices: '<path d="M3 5h13v9H3zM6 18h7M18 9h3v10h-5v-5"/>',
 	home:     '<path d="M3 11 12 4l9 7M5.5 9.5V20h13V9.5M10 20v-6h4v6"/>',
 	status:   '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
 	system:   '<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
@@ -545,7 +548,10 @@ function renderChrome() {
 	topmenu.innerHTML = '';
 	tabmenu.innerHTML = ''; tabmenu.style.display = 'none';
 
-	renderModeMenu(root);
+	/* Simple menu: ours. Pro, the phone bar and the top layout: Footstrap's. */
+	if (!side.menu(topmenu))
+		renderModeMenu(root);
+	side.crumbs();
 
 	const segs = L.env.dispatchpath.slice(0, 3);
 	const node = segs.length === 3 && tree.nodeForSegs(segs);
@@ -681,6 +687,7 @@ function wireMenu() {
 /* The one call the theme's init() makes once the menu tree is loaded; the bar's fit joins fs-fit
  * (re-run on every #view resize and mutation) before the first measure. */
 function start() {
+	side.wire(renderChrome);
 	fit.add(fitChrome);
 	renderChrome();
 	wireRail();

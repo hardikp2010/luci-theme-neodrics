@@ -99,12 +99,12 @@
 	matches positively and a future third layout must opt in rather than inherit another's rules by
 	not being it — never write a :not([data-layout=…]) guard. The chrome is right with JS off; the
 	script below only overrides it.
-	Absent = TOP: the bar is what the theme is built around (every layout rule starts from it, with
+	Absent = SIDEBAR (Footstrap: top). The bar is still what the theme is built around (every layout rule starts from it, with
 	the vertical column as the one guarded override) and it is what a phone gets at any setting.
 	data-sb marks the vertical sidebar actually drawn (sidebar layout, not narrow), so its rules carry
 	one short guard. Here it follows the stamp; fitShell() clears it when narrow.
 #}
-<html lang="{{ dispatcher.lang }}" dir="{{ _rtl ? 'rtl' : 'ltr' }}" data-layout="{{ _sd.layout == 'sidebar' ? 'sidebar' : 'top' }}"{{ _sd.layout == 'sidebar' ? ' data-sb' : '' }}>
+<html lang="{{ dispatcher.lang }}" dir="{{ _rtl ? 'rtl' : 'ltr' }}" data-layout="{{ _sd.layout == 'top' ? 'top' : 'sidebar' }}"{{ _sd.layout == 'top' ? '' : ' data-sb' }}>
 	<head>
 		<meta charset="utf-8">
 		{#
@@ -201,7 +201,7 @@
 					/* Text size: <html>'s font-size as a share of the browser's own (every rem token). */
 					num('text-size', 80, 150, 100, '--fs-text-size', '%');
 					/* Rounding 0-20px (the control and chip radii derive from it). */
-					num('radius', 0, 20, 12, '--fs-radius-base', 'px', 'rounding');
+					num('radius', 0, 20, 16, '--fs-radius-base', 'px', 'rounding');
 					/* The five colour axes: Tint (page canvas), Accent and the three status colours. Each
 					   is off, a hue 1-360 rotating the palette colour, or #rrggbb replacing it; mirrors
 					   colorAxis()/normColor(). The property is set BEFORE the attribute that switches the

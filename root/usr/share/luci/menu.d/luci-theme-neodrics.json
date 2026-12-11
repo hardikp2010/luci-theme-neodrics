@@ -11,6 +11,30 @@
 			]
 		}
 	},
+	"admin/netmap": {
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "neodrics/netmap"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-neodrics-home"
+			]
+		}
+	},
+	"admin/devices": {
+		"order": 3,
+		"action": {
+			"type": "view",
+			"path": "neodrics/devices"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-neodrics-home"
+			]
+		}
+	},
 	"admin/system/neodrics": {
 		"title": "Theme",
 		"order": 3,
