@@ -1,0 +1,37 @@
+{
+	"luci-theme-neodrics": {
+		"description": "Neodrics theme settings saved to the router, the login background and pattern uploads, and the Neodrics settings page",
+		"read": {
+			"uci": [
+				"neodrics"
+			]
+		},
+		"write": {
+			"ubus": {
+				"uci": [
+					"set",
+					"commit"
+				],
+				"file": [
+					"remove"
+				]
+			},
+			"uci": [
+				"neodrics"
+			],
+			"cgi-io": [
+				"upload"
+			],
+			"file": {
+				"/etc/neodrics/login-bg": [
+					"write",
+					"remove"
+				],
+				"/etc/neodrics/pattern.svg": [
+					"write",
+					"remove"
+				]
+			}
+		}
+	}
+}

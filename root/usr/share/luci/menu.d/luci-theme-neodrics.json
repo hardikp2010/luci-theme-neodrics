@@ -1,0 +1,13 @@
+{
+	"admin/system/neodrics": {
+		"title": "Neodrics",
+		"order": 3,
+		"action": {
+			"type": "view",
+			"path": "neodrics/appearance"
+		},
+		"depends": {
+			"acl": [ "luci-theme-neodrics" ]
+		}
+	}
+}
