@@ -39,6 +39,10 @@
 		again on .fs-content below for page-scoped CSS: the modules load too late, and the
 		Overview's stray <h2 name="content"> was painted for 65-138 ms before them.
 	#}
+	{# Opening the router's address without a page goes to Home. replace(): Back must not bounce here again. #}
+	{% if (!blank_page && length(ctx.request_path) < 2 && (!length(ctx.request_path) || ctx.request_path[0] == 'admin') && dispatcher.lookup('admin/home')): %}
+	<script>location.replace({{ sprintf('%J', dispatcher.build_url('admin/home')) }});</script>
+	{% endif %}
 	{% const fs_page = entityencode(join('-', length(ctx.path) ? ctx.path : ctx.request_path), true) %}
 	<body class="lang_{{ dispatcher.lang }}" data-page="{{ fs_page }}">
 		{% if (!blank_page): %}

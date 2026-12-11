@@ -1,0 +1,56 @@
+{
+	"luci-mod-neodrics-home": {
+		"description": "Show the Home page: status, devices and a security check (read only)",
+		"read": {
+			"ubus": {
+				"system": [
+					"board",
+					"info"
+				],
+				"network.interface": [
+					"dump"
+				],
+				"network.device": [
+					"status"
+				],
+				"iwinfo": [
+					"devices",
+					"info",
+					"assoclist"
+				],
+				"luci-rpc": [
+					"getDHCPLeases",
+					"getHostHints"
+				],
+				"rc": [
+					"list"
+				],
+				"file": [
+					"read",
+					"exec"
+				]
+			},
+			"file": {
+				"/sys/class/thermal/thermal_zone0/temp": [
+					"read"
+				],
+				"/proc/sys/net/netfilter/nf_conntrack_count": [
+					"read"
+				],
+				"/proc/sys/net/netfilter/nf_conntrack_max": [
+					"read"
+				],
+				"/bin/ping -c 1 -W 2 1.1.1.1": [
+					"exec"
+				],
+				"/bin/ping -c 1 -W 2 8.8.8.8": [
+					"exec"
+				]
+			},
+			"uci": [
+				"firewall",
+				"upnpd"
+			]
+		}
+	}
+}

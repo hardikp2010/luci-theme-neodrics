@@ -1,0 +1,21 @@
+@layer tokens {
+	/* One colour per network, the same everywhere, and the two lines of the traffic graph.
+	 * Checked for colour-blind readers on white and on the dark card; always shown with a name. */
+	:root {
+		--nx-net1: #257de0;
+		--nx-net2: #f47230;
+		--nx-net3: #00b894;
+		--nx-rx: #6a4ce2;
+		--nx-tx: #ee7fac;
+	}
+	:root[data-darkmode="true"] {
+		--nx-net1: #338ced;
+		--nx-net2: #e76624;
+		--nx-net3: #00a888;
+		--nx-rx: #9887ef;
+		--nx-tx: #e24d8b;
+	}
+	.n1 { --nx-net: var(--nx-net1); }
+	.n2 { --nx-net: var(--nx-net2); }
+	.n3 { --nx-net: var(--nx-net3); }
+}

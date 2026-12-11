@@ -1,0 +1,5 @@
+/dev/.testrouter/
+/dist/
+*.log
+/htdocs/luci-static/neodrics/cascade.css
+__pycache__/

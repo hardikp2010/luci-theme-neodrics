@@ -8,10 +8,10 @@
 		/* DEFINITE width, never max-width: a direct flex item of <body> collapses to min-content
 		 * (~131px) under max-width alone — docs/css-fixes.md above. */
 		width: min(400px, calc(100% - 32px));
-		margin: 7vh auto var(--fs-space-10);
+		margin: clamp(24px, 22vh, 220px) auto var(--fs-space-10);
 		background: var(--fs-panel); border: var(--fs-hairline); border-radius: var(--fs-radius-lg);
 		/* the token, not a literal 45%-black 60px halo: that ignored the palette. */
-		padding: var(--fs-space-6); box-shadow: var(--fs-shadow-pop);
+		padding: var(--fs-space-6); box-shadow: 0 2px 10px rgba(0, 0, 0, .06);
 	}
 	/* router hostname as the card title, at the 20px page-title step; not the eyebrow tokens: those
 	 * force uppercase and a hostname is a name (case tells two similar ones apart). docs/css-fixes.md above. */

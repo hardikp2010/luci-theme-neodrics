@@ -1,0 +1,23 @@
+config defaults
+	option input 'REJECT'
+config zone
+	option name 'office'
+	list network 'office'
+	option input 'ACCEPT'
+config zone
+	option name 'wan'
+	list network 'wan'
+	option input 'REJECT'
+	option masq '1'
+config redirect
+	option name 'Demo website'
+	option src 'wan'
+	option proto 'tcp'
+	option src_dport '443'
+	option dest_ip '192.168.30.3'
+	option target 'DNAT'
+config rule
+	option name 'Allow-Ping'
+	option src 'wan'
+	option proto 'icmp'
+	option target 'ACCEPT'

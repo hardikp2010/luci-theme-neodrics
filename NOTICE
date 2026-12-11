@@ -1,0 +1,13 @@
+Neodrics, a theme for OpenWrt's LuCI web interface. Apache License 2.0, see LICENSE.
+
+This project is a fork. Most of it was written by others, under the same license:
+
+  Footstrap (luci-theme-footstrap), by Ivan Kvashonkin and contributors
+    https://github.com/VizzleTF/luci-theme-footstrap      imported version: see dev/footstrap-version
+  LuCI and luci-theme-bootstrap, by the OpenWrt LuCI community
+    https://github.com/openwrt/luci
+
+Changed from Footstrap: the name in files, settings and menu (so both can be installed side by side), the
+default colours, the login box position, and the added Home page with its own permissions file.
+
+Ideas for the Home page cards came from the dashboards of OPNsense and pfSense. No code of theirs is used.

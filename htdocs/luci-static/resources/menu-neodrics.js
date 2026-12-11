@@ -143,6 +143,9 @@ return baseclass.extend({
 		chrome.wireMenu();		/* flyout dismissal listeners: no wait on the menu fetch either */
 
 		ui.menu.load().then((menu) => {
+			/* Home has no title in menu.d, so other themes, which lack its styles, do not list it. */
+			const home = menu.children?.admin?.children?.home;
+			if (home) home.title = _('Home');
 			tree.setTree(menu);
 
 			/* the view this full load already rendered — see fs-router's seed() */

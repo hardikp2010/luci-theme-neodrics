@@ -49,17 +49,17 @@
 		--fs-blur: 1;
 		/* floor + two cos() terms, not flat chroma. docs/design-system.md "Tint and Accent". */
 		--fs-tint-c: calc((.016 + .012 * max(0, cos((var(--fs-tint-h) - 258) * 1deg))) * var(--fs-tint-strength));
-		/* ---- neodrics — GitHub Primer (DEFAULT), LIGHT ---- */
-		--fs-bg-base: #f6f8fa;
+		/* ---- neodrics (DEFAULT), LIGHT ---- */
+		--fs-bg-base: #eef1f3;
 		--fs-panel-base: #fff;
-		--fs-panel2-base: #f6f8fa;
-		--fs-border-base: #d0d7de;
-		--fs-text: #1f2328;
+		--fs-panel2-base: #f5f7f8;
+		--fs-border-base: #d6dde2;
+		--fs-text: #14181d;
 		/* raised past AA — GitHub-light greys read as 5.2/4.9:1 on the card (page descriptions,
 		 * field titles), now 11.8/10.0:1 */
-		--fs-dim: #33383d;
-		--fs-faint: #3d4348;
-		--fs-accent-base: #0969da;
+		--fs-dim: #3f4851;
+		--fs-faint: #4b555f;
+		--fs-accent-base: #1b5fb4;
 		--fs-track: #eaeef2;
 		--fs-good-base: #197c36;
 		--fs-warn-base: #946300;
@@ -81,14 +81,14 @@
 		/* hicontrast dark re-states 14% */
 		--fs-accent-soft-mix: 15%;
 		/* DARK (dimmed) */
-		--fs-bg-base: #1c2128;
-		--fs-panel-base: #22272e;
-		--fs-panel2-base: #2d333b;
-		--fs-border-base: #444c56;
-		--fs-text: #adbac7;
-		--fs-dim: #8f9cab;
-		--fs-faint: #959ca5;
-		--fs-accent-base: #569df5;
+		--fs-bg-base: #11151a;
+		--fs-panel-base: #1b2026;
+		--fs-panel2-base: #232a31;
+		--fs-border-base: #343e48;
+		--fs-text: #edf1f4;
+		--fs-dim: #a5b0ba;
+		--fs-faint: #9ba6b0;
+		--fs-accent-base: #7fb6f5;
 		--fs-track: #373e47;
 		--fs-good-base: #5aad5d;
 		--fs-warn-base: #c79128;

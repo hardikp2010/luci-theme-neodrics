@@ -1,13 +1,27 @@
 {
+	"admin/home": {
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "neodrics/home"
+		},
+		"depends": {
+			"acl": [
+				"luci-mod-neodrics-home"
+			]
+		}
+	},
 	"admin/system/neodrics": {
-		"title": "Neodrics",
+		"title": "Theme",
 		"order": 3,
 		"action": {
 			"type": "view",
 			"path": "neodrics/appearance"
 		},
 		"depends": {
-			"acl": [ "luci-theme-neodrics" ]
+			"acl": [
+				"luci-theme-neodrics"
+			]
 		}
 	}
 }

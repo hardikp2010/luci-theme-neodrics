@@ -1,0 +1,1 @@
+{"mock-addons":{"description":"Test only","read":{"file":{"/var/run/adblock/adblock.runtime.json":["read"],"/tmp/run/adblock/adblock.runtime.json":["read"],"/usr/libexec/nlbwmon-action download *":["exec"]},"ubus":{"file":["read","exec"]},"uci":["luci-wol"]}}}

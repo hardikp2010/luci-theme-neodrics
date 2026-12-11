@@ -1,0 +1,4 @@
+#!/bin/sh
+# An empty file /mock/noreply makes the test router behave as if the provider is down.
+[ -e /mock/noreply ] && exit 1
+echo "64 bytes from 1.1.1.1: seq=0 ttl=57 time=11.842 ms"

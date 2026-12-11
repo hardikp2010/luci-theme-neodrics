@@ -15,14 +15,13 @@ LUCI_NAME:=luci-theme-neodrics
 # Version is git-derived; never hardcode PKG_VERSION. luci.mk falls back to PKG_SRC_VERSION,
 # which it always defines, when nothing here sets it — see docs/package.md for why no override
 # lives here.
-LUCI_TITLE:=Neodrics Theme
+LUCI_TITLE:=Neodrics Theme, based on Footstrap
+PKG_VERSION:=$(strip $(shell cat $(CURDIR)/VERSION))
 # +luci-base is the WHOLE list. Nothing shipped fetches at run time; `curl` is not in OpenWrt's
 # default set (8 MB devices), so fall back to uclient-fetch, jsonfilter, sha256sum or do without.
 LUCI_DEPENDS:=+luci-base
 LUCI_PKGARCH:=all
 # Else luci.mk claims MAINTAINER "OpenWrt LuCI community" and URL openwrt/luci.
-LUCI_MAINTAINER:=Ivan Kvashonkin <vizzlef@gmail.com>
-LUCI_URL:=https://github.com/VizzleTF/luci-theme-footstrap
 
 # CSS ships verbatim: luci.mk's csstidy mangles :has(), color-mix() and nested calc(). build-css.sh
 # minifies.

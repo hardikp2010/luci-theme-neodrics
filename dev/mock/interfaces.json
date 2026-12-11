@@ -1,0 +1,7 @@
+{"interface":[
+{"interface":"loopback","up":true,"available":true,"uptime":@UP@,"l3_device":"lo","device":"lo","proto":"static","ipv4-address":[{"address":"127.0.0.1","mask":8}],"ipv6-address":[],"route":[],"dns-server":[]},
+{"interface":"office","up":true,"available":true,"uptime":@UP@,"l3_device":"br-lan","device":"br-lan","proto":"static","ipv4-address":[{"address":"192.168.10.1","mask":24}],"ipv6-address":[],"ipv6-prefix-assignment":[],"route":[],"dns-server":[]},
+{"interface":"home","up":true,"available":true,"uptime":@UP@,"l3_device":"br-home","device":"br-home","proto":"static","ipv4-address":[{"address":"192.168.20.1","mask":24}],"ipv6-address":[],"ipv6-prefix-assignment":[],"route":[],"dns-server":[]},
+{"interface":"servers","up":true,"available":true,"uptime":@UP@,"l3_device":"br-servers","device":"br-servers","proto":"static","ipv4-address":[{"address":"192.168.30.1","mask":24}],"ipv6-address":[],"ipv6-prefix-assignment":[],"route":[],"dns-server":[]},
+{"interface":"wan","up":true,"available":true,"uptime":@UP@,"l3_device":"wan","device":"wan","proto":"dhcp","ipv4-address":[{"address":"203.0.113.24","mask":24}],"ipv6-address":[],"route":[{"target":"0.0.0.0","mask":0,"nexthop":"203.0.113.1"}],"dns-server":["203.0.113.1"]}
+]}
