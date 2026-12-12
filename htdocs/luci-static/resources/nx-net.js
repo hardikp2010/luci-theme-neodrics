@@ -599,8 +599,8 @@ function edit(node, done) {
 	};
 	form.addEventListener('submit', (ev) => { ev.preventDefault(); save(); });
 	/* The title in an array: LuCI reads a bare string as HTML, and a device chooses its own name. */
-	ui.showModal([ _('Edit %s').format(node.router ? node.name || node.key : label(node)) ], [ form, brandNote(node) ? E('p', { 'class': 'nx-note' }, [ brandNote(node) ]) : '',
-		E('p', { 'class': 'nx-note nx-mono' }, [ [ node.ip, node.key ].filter((v) => v).join('  ') ]),
+	ui.showModal([ _('Edit %s').format(node.router ? node.name || node.key : label(node)) ], [ E('p', { 'class': 'nx-note nx-mono nx-modal-sub' }, [ [ node.ip, node.key ].filter((v) => v).join('  ·  ') ]),
+		form, brandNote(node) ? E('p', { 'class': 'nx-note' }, [ brandNote(node) ]) : '',
 		E('div', { 'class': 'right' }, [ E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, [ _('Cancel') ]), ' ',
 			E('button', { 'class': 'btn cbi-button cbi-button-positive important', 'click': ui.createHandlerFn(this, save) }, [ _('Save') ]) ]) ]);
 	form.querySelector('input').focus();

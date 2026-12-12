@@ -21,6 +21,19 @@
 	}
 	:root:not([data-wallpaper]) .cbi-map > h2, :root:not([data-wallpaper]) #view > h2 { font-size: var(--fs-type-2xl); letter-spacing: -.015em; }
 	:root:not([data-wallpaper]) .cbi-map > h2 + .cbi-map-descr, :root:not([data-wallpaper]) #view > h2 + .cbi-map-descr { max-width: 75ch; margin-top: var(--fs-space-1-5); }
+	/* the same title and sentence where a view builds them differently: Startup wraps its h2 in a div,
+	 * Channel Analysis uses .cbi-title-field, and Routing status, Reboot and Scheduled Tasks put a bare
+	 * <p> (or p.cbi-section-descr) under the h2 instead of .cbi-map-descr */
+	:root:not([data-wallpaper]) #view > div:first-child > h2:first-child,
+	:root:not([data-wallpaper]) #view .cbi-title-section > h2.cbi-title-field {
+		font-size: var(--fs-type-2xl); letter-spacing: -.015em; padding: 0 var(--fs-space-1); margin: 0 0 var(--fs-card-gap);
+	}
+	:root:not([data-wallpaper]) :is(#view, .cbi-map) > h2 + :is(p:not([class]), p.cbi-section-descr) {
+		max-width: 75ch; margin: var(--fs-space-1-5) 0 var(--fs-card-gap); padding: 0 var(--fs-space-1); color: var(--fs-dim);
+	}
+	:root:not([data-wallpaper]) :is(#view, .cbi-map) > h2:has(+ :is(p:not([class]), p.cbi-section-descr)) { margin-bottom: 0; }
+	/* an <abbr> in a title or column head is a label, not a term to look up: no dotted underline */
+	:is(h1, h2, h3, h4, .th, th) abbr[title] { text-decoration: none; cursor: inherit; }
 
 	/* where you are, and light/dark */
 	/* as high as the light/dark buttons, which the script adds: nothing jumps when they arrive */
@@ -88,4 +101,49 @@
 	.nx-loginby a { color: inherit; text-decoration: underline; }
 	.fs-login { box-shadow: var(--nx-shadow); border-radius: calc(var(--fs-radius-lg) + 6px); }
 	@media (pointer: coarse), (max-width: 680px) { .nx-top #nx-mode { min-height: 46px; } .nx-seg button { min-height: 38px; } .nx-icons button { width: 42px; } .nx-check { min-height: 40px; } }
+
+	/* ---- dark mode and colour polish (review 2026-12-12) ---- */
+	/* the chosen segment stands out from its track: panel-on-panel2 was lighter in light mode but darker
+	 * (1.1:1) in dark, so the selection looked pressed in */
+	[data-darkmode="true"] .fs-seg input:checked + span,
+	[data-darkmode="true"] .nx-seg button[aria-pressed="true"] {
+		background: color-mix(in srgb, var(--fs-text) 13%, var(--fs-panel2));
+		box-shadow: 0 0 0 1px color-mix(in srgb, var(--fs-text) 16%, transparent), 0 1px 2px rgb(0 0 0 / .4);
+	}
+	/* LuCI's signal pictures are drawn for white: their unlit bars turned into the brightest part on dark */
+	[data-darkmode="true"] img[src*="/signal-"] { filter: invert(100%) hue-rotate(180deg); }
+	/* Realtime graphs: the theme's colours instead of pure blue/green/red (2.2:1 on a dark card) */
+	#view div[style] > svg polyline[style*="blue"] { fill: var(--fs-accent) !important; stroke: var(--fs-accent) !important; }
+	#view div[style] > svg polyline[style*="green"] { fill: var(--fs-good) !important; stroke: var(--fs-good) !important; }
+	#view div[style] > svg polyline[style*="red"] { fill: var(--fs-danger) !important; stroke: var(--fs-danger) !important; }
+	#view [style*="solid blue"] { border-bottom-color: var(--fs-accent) !important; }
+	#view [style*="solid green"] { border-bottom-color: var(--fs-good) !important; }
+	#view [style*="solid red"] { border-bottom-color: var(--fs-danger) !important; }
+	/* a disabled filled button (e.g. "Saved to router") is plainly off, not a faded colour slab with unreadable ink */
+	.btn:disabled:is(.cbi-button-action, .cbi-button-positive, .cbi-button-negative, .cbi-button-apply, .cbi-button-save, .important) {
+		opacity: 1; background: var(--fs-panel2); color: var(--fs-dim); border-color: var(--fs-border); box-shadow: none;
+	}
+	/* the graph's guides: a hairline tint vanished on a dark card */
+	.nx-plot .grid { stroke: color-mix(in srgb, var(--fs-dim) 35%, transparent); }
+
+	/* ---- phone polish (review 2026-12-12) ---- */
+	@media (max-width: 767px) {
+		/* stacked label over field: the side-by-side gap became a 20px indent under the label */
+		.cbi-value > .cbi-value-field { margin-inline-start: 0; }
+		/* a wrapped trail started its second line with "/": on a phone the page name alone */
+		#nx-crumbs li:not(:last-child) { display: none; }
+		#nx-crumbs li:last-child::before { content: none; }
+		/* Home's device list: the connection goes under the name instead of squeezing it to ~70px */
+		.nx-devlist li { flex-wrap: wrap; row-gap: 2px; }
+		.nx-devlist .nx-how { order: 3; flex-basis: 100%; padding-inline-start: 48px; text-align: start; }
+		.nx-devlist .nx-edit { order: 2; }
+		/* a stacked table's column names are labels: sans like every form label, not the value font */
+		.table.fs-stacked .td[data-title]::before { font-family: var(--fs-font-sans); }
+		/* text and controls kept off the frame of an empty or row-stacked table */
+		.table.fs-stacked .tr.placeholder .td, #view :is(.cbi-map, .cbi-section) > .table.fs-rowstack .td { padding-inline: var(--fs-space-3); }
+	}
+	/* a finger needs ~40px: row buttons (Start, Stop, Edit, Delete...) were 30px on a phone */
+	@media (pointer: coarse) {
+		.cbi-section-actions .cbi-button, .cbi-section-actions .btn, .cbi-section-table .cbi-button { min-height: 40px; }
+	}
 }

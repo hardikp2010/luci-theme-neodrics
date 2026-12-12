@@ -559,6 +559,7 @@ function renderChrome() {
 		renderTabMenu(node, segs.join('/'));
 
 	fit.schedule();
+	requestAnimationFrame(side.revealActive);
 }
 
 /* Sidebar rail toggle: collapse the sidebar to an icon-only strip. The state lives on <html

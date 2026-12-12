@@ -67,7 +67,7 @@
 	.fs-ap-help {
 		display: grid; gap: var(--fs-space-1);
 		margin: var(--fs-space-3) 0 0; padding: 0; list-style: none;
-		font-size: var(--fs-type-xs); line-height: 1.4; color: var(--fs-dim);
+		font-size: var(--fs-type); line-height: 1.45; color: var(--fs-dim);
 	}
 
 	.fs-colorctl { display: flex; flex-direction: column; gap: var(--fs-space-1-5); max-width: var(--fs-field-max); }
@@ -94,8 +94,12 @@
 	.fs-contrast-aa-large { color: var(--fs-warn); }
 	.fs-contrast-low { color: var(--fs-danger); }
 
-	.nx-ap-update { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: var(--fs-space-2); }
-	.nx-ap-update small { flex-basis: 100%; color: var(--fs-dim); }
+	/* version and maker on the left, the update buttons on the right; the status and the privacy note below */
+	.nx-ap-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--fs-space-3); }
+	.nx-ap-updbtns { display: flex; gap: var(--fs-space-2); }
+	.nx-ap-updnote { display: grid; gap: var(--fs-space-1); margin: 0; font-size: var(--fs-type-xs); line-height: 1.4; color: var(--fs-dim); }
+	.nx-ap-updline { color: var(--fs-text); font-size: var(--fs-type); }
+	.nx-ap-updline:empty { display: none; }
 	.fs-ap-bgprev.nx-ap-logoprev { width: 96px; height: 96px; object-fit: contain; background: var(--fs-panel2); }
 	.fs-ap-bgprev {
 		display: block; width: 100%; max-width: var(--fs-field-max); height: 84px; object-fit: cover;

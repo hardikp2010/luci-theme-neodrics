@@ -133,7 +133,7 @@ function build() {
 	const ATTR_EXPANDED = 'aria-expanded';
 	const input = E('input', {
 		'type': 'text',
-		'class': 'nx-search-input',
+		'class': 'fs-search-input',
 		'role': 'combobox',
 		'aria-controls': ID_SEARCH_LIST,
 		[ATTR_EXPANDED]: 'true',
@@ -145,19 +145,19 @@ function build() {
 		'spellcheck': 'false'
 	});
 	const list = E('div', { 'id': ID_SEARCH_LIST, 'class': ID_SEARCH_LIST, 'role': 'listbox', 'aria-label': _('Pages', 'neodrics') });
-	const note = E('div', { 'class': 'nx-search-note' });
-	const ico = E('span', { 'class': 'nx-search-ico' });
+	const note = E('div', { 'class': 'fs-search-note' });
+	const ico = E('span', { 'class': 'fs-search-ico' });
 	ico.appendChild(btn.querySelector('svg').cloneNode(true));
-	const box = E('div', { 'class': 'nx-search-box' }, [
-		E('div', { 'class': 'nx-search-row' }, [ ico, input ]),
+	const box = E('div', { 'class': 'fs-search-box' }, [
+		E('div', { 'class': 'fs-search-row' }, [ ico, input ]),
 		note,
 		list
 	]);
 	/* data-fs-chrome marks a zone-1 root: this overlay is parented to <body>, outside the <nav>
 	 * that carries the mark in header.ut, so without it the fence does not cover the palette */
 	const ov = E('div', {
-		'id': 'nx-search-ov',
-		'class': 'nx-search-ov',
+		'id': 'fs-search-ov',
+		'class': 'fs-search-ov',
 		'data-fs-chrome': '',
 		'role': 'dialog',
 		'aria-modal': 'true',
@@ -200,14 +200,14 @@ function build() {
 			/* role="option" on the <a> itself: an option may not contain an interactive element, and the
 			 * anchor must stay a real link. */
 			const a = E('a', {
-				'class': 'nx-search-opt',
+				'class': 'fs-search-opt',
 				'role': 'option',
-				'id': 'nx-search-opt-' + i,
+				'id': 'fs-search-opt-' + i,
 				'aria-selected': 'false',
 				'href': L.url.apply(L, e.segs)
 			}, [
-				E('span', { 'class': 'nx-search-opt-title' }, [ e.title ]),
-				e.trail.length ? E('span', { 'class': 'nx-search-opt-path' }, [ e.trail.join(' › ') ]) : ''
+				E('span', { 'class': 'fs-search-opt-title' }, [ e.title ]),
+				e.trail.length ? E('span', { 'class': 'fs-search-opt-path' }, [ e.trail.join(' › ') ]) : ''
 			]);
 			a.addEventListener('click', () => close(false));
 			a.addEventListener('pointermove', () => { if (at !== i) setActive(i); });

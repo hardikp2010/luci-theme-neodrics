@@ -5,6 +5,8 @@
 		margin-bottom: .5em;
 		max-width: 100%;
 	}
+	/* a dialog's title is a heading, not a field label: same size as a card title (h3) */
+	.modal > h4 { font-size: var(--fs-type-lg); font-weight: var(--fs-weight-bold); margin-bottom: var(--fs-space-1); }
 	/* wins on specificity, not base's file-order tie */
 	.modal > .alert-message { margin-bottom: var(--fs-space-2); }
 	/* moved from base: width:100% loses to the 210px generic box by layer */

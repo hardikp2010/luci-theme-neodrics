@@ -92,6 +92,7 @@ return view.extend({
 		this.editButton = E('button', { 'type': 'button', 'class': 'btn cbi-button nx-change', 'aria-expanded': 'false', 'aria-controls': 'nx-editor', 'click': () => {
 			this.editor.hidden = !this.editor.hidden;
 			this.editButton.setAttribute('aria-expanded', String(!this.editor.hidden));
+			this.editButton.textContent = this.editor.hidden ? _('Change layout') : _('Done');
 			if (!this.editor.hidden)
 				this.editor.scrollIntoView({ block: 'nearest' });
 		} }, [ _('Change layout') ]);
@@ -151,10 +152,10 @@ return view.extend({
 		this.editor.replaceChildren(E('h2', {}, [ _('Change layout') ]),
 			E('p', { 'class': 'nx-note' }, [ _('Choose what Home shows, and in which order. This is saved in this browser only.') ]),
 			E('ul', {}, order.map((id, i) => E('li', {}, [
-				E('label', {}, [ E('input', { 'type': 'checkbox', 'checked': hidden.includes(id) ? null : '', 'change': (ev) => {
+				E('label', {}, [ E('span', { 'class': 'cbi-checkbox' }, [ E('input', { 'type': 'checkbox', 'checked': hidden.includes(id) ? null : '', 'change': (ev) => {
 					this.layout.hidden = ev.target.checked ? hidden.filter((h) => h != id) : hidden.concat(id);
 					apply(id);
-				}, 'data-key': id }), ' ', CARDS[id] ]),
+				}, 'data-key': id }) ]), CARDS[id] ]),
 				E('button', { 'type': 'button', 'class': 'btn cbi-button', 'data-key': id + 'up', 'disabled': i ? null : '', 'aria-label': _('Move %s up').format(CARDS[id]), 'click': () => move(i, -1, 'up') }, [ '↑' ]),
 				E('button', { 'type': 'button', 'class': 'btn cbi-button', 'data-key': id + 'down', 'disabled': i < order.length - 1 ? null : '', 'aria-label': _('Move %s down').format(CARDS[id]), 'click': () => move(i, 1, 'down') }, [ '↓' ])
 			]))),
@@ -301,6 +302,12 @@ return view.extend({
 		});
 		parts.push(net.svg('path', { d: line('rx') + 'L%s %sL%s %sZ'.format(x(data.length - 1), y(0), x(0), y(0)), 'class': 'rx fill' }));
 		parts.push(net.svg('path', { d: line('rx'), 'class': 'rx line' }), net.svg('path', { d: line('tx'), 'class': 'tx line' }));
+		/* one point is a dot at the right edge: say so until there is a line to see */
+		if (data.length < 2) {
+			const wait = net.svg('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle', 'class': 'wait' });
+			wait.textContent = _('Measuring…');
+			parts.push(wait);
+		}
 		[ [ 0, 'start', _('3 min ago') ], [ W, 'end', _('now') ] ].forEach(([ at, anchor, text ]) => {
 			const label = net.svg('text', { x: at, y: H - 4, 'text-anchor': anchor });
 			label.textContent = text;

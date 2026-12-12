@@ -94,6 +94,7 @@
 	.nx-home .nx-open { margin: 3px 0 7px; color: var(--fs-dim); font-size: calc(12 * var(--nx-u)); line-height: 1.5; }
 	.nx-checks .nx-open li { display: block; min-height: 0; overflow-wrap: anywhere; }
 	.nx-security .nx-note { margin: 0 0 8px; }
+	.modal > .nx-modal-sub { margin: 0 0 16px; }
 	.nx-home .nx-security > .nx-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 0 28px; align-items: start; }
 	.nx-pings { display: flex; align-items: flex-end; gap: 2px; height: 64px; margin-top: 12px; border-bottom: 1px solid var(--fs-border); }
 	.nx-pings i { flex: 1; background: var(--fs-dim); border-radius: 2px 2px 0 0; }
@@ -104,6 +105,9 @@
 	.nx-editor ul { max-width: 440px; margin: 12px 0; }
 	.nx-editor li { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--fs-border); }
 	.nx-editor label { flex: 1; text-align: start; width: auto; padding: 0; }
+	.nx-editor li { padding: 6px 0; }
+	.nx-editor label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+	.nx-editor li .btn { min-inline-size: 36px; font-size: calc(16 * var(--nx-u)); line-height: 1; }
 	.nx-head input { max-width: 230px; }
 	.nx-head h2 { margin-inline-end: auto; }
 
@@ -209,6 +213,8 @@
 	.nx-devlist .off, .nx-devices tr.off { color: var(--fs-dim); }
 	.nx-devlist .off .nx-tile, .nx-devices .off .nx-tile { background: var(--fs-panel2); opacity: .7; }
 	.nx-devlist .off b, .nx-devices .off b { color: var(--fs-dim); }
+	/* dim alone was 1 step from the body ink: fade the row's content, not its edit button */
+	.nx-devlist .off > :not(:last-child), .nx-devices tr.off > :not(:last-child) { opacity: .55; }
 	.nx-more { display: block; width: max-content; margin: 16px auto 0; }
 	.nx-who { display: flex; align-items: center; gap: 12px; }
 	.nx-who > div { min-width: 0; }

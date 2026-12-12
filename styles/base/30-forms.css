@@ -148,10 +148,10 @@
 
 	/* readonly border fade: theme/60-inputs.css — absorbed with the generic box */
 
+	/* flush with the table and the labels above it (the 12px inset read as a misalignment) */
 	.cbi-optionals,
 	.cbi-section-create {
-		padding-block: 0 var(--fs-space-3);
-		padding-inline: var(--fs-space-3) 0;
+		padding: 0;
 	}
 
 	.cbi-section-create {

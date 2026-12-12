@@ -155,8 +155,19 @@ function crumbs() {
 	into?.replaceChildren(...names.map((name, i) => E('li', i == names.length - 1 ? { 'aria-current': 'page' } : {}, [ name ])));
 }
 
+/* A long Pro menu scrolls inside the side bar; on a low screen the open page's item sat under the
+ * Search/Log out footer, so the menu did not show where you are. Only when it is out of sight, and
+ * only the menu's own scroll box: the page is not moved. */
+function revealActive() {
+	const a = [ ...document.querySelectorAll('#topmenu a[aria-current="page"]') ].pop(), box = a?.closest('nav');
+	if (!a || !box || box.scrollHeight <= box.clientHeight || !a.offsetParent) return;
+	const r = a.getBoundingClientRect(), b = box.getBoundingClientRect();
+	if (r.top < b.top || r.bottom > b.bottom - 48)
+		box.scrollTop += r.top - b.top - (box.clientHeight - r.height) / 2;
+}
+
 return baseclass.extend({
-	menu, crumbs, drawMode, setLanguage,
+	menu, crumbs, drawMode, setLanguage, revealActive,
 	/* `again` redraws the chrome; needed when the side menu turns into the phone bar and back */
 	wire(again) {
 		_again = again;

@@ -95,7 +95,8 @@ function colorControl(onPick, label, o) {
 		'type': 'text', 'class': 'fs-color-hex', 'spellcheck': 'false', 'autocomplete': 'off',
 		'inputmode': 'text', 'maxlength': '7', 'aria-label': label
 	});
-	const clear = E('button', { 'class': 'btn fs-color-clear', 'type': 'button' }, [ _('Palette', 'neodrics') ]);
+	/* "Reset" reads right while greyed out too: nothing to reset, the colour already is the palette's */
+	const clear = E('button', { 'class': 'btn fs-color-clear', 'type': 'button', 'title': _('Back to the palette\'s own colour', 'neodrics') }, [ _('Reset', 'neodrics') ]);
 	const ratio = o.contrast ? E('div', { 'class': 'fs-color-contrast' }) : null;
 
 	let typed = false;
@@ -663,8 +664,8 @@ function build() {
 			window.setTimeout(() => location.reload(), 2500);
 		}).catch((e) => { updSay(e.message); updBtn.disabled = updInstall.disabled = false; });
 	});
-	const updates = E('div', { 'class': 'fs-ap-verrow nx-ap-update' }, [ updBtn, updInstall, updLine,
-		E('small', {}, [ _('Contacts github.com only when you press the button. Only a package signed by Neodrics is installed.', 'neodrics') ]) ]);
+	const updates = E('p', { 'class': 'nx-ap-updnote' }, [ updLine,
+		E('span', {}, [ _('Contacts github.com only when you press the button. Only a package signed by Neodrics is installed.', 'neodrics') ]) ]);
 
 	const saving = card(_('Saving', 'neodrics'), [
 		E('p', { 'class': 'fs-ap-lead' }, [ _('Neodrics theme settings apply at once and are stored permanently in this browser.', 'neodrics') ]),
@@ -676,7 +677,9 @@ function build() {
 			E('li', {}, [ _('Reset to built-in — go back to the look the theme ships with.', 'neodrics') ])
 		]),
 		E('div', { 'class': 'fs-ap-footer' }, [
-			E('div', { 'class': 'fs-ap-verrow' }, [ versionLink, E('a', { 'class': 'fs-ap-version', 'href': ver.MAKER_URL, 'target': '_blank', 'rel': 'noreferrer' }, [ 'by ' + ver.MAKER + ', based on Footstrap' ]) ]),
+			E('div', { 'class': 'fs-ap-verrow' }, [
+				E('span', { 'class': 'nx-ap-who' }, [ versionLink, E('a', { 'class': 'fs-ap-version', 'href': ver.MAKER_URL, 'target': '_blank', 'rel': 'noreferrer' }, [ 'by ' + ver.MAKER + ', based on Footstrap' ]) ]),
+				E('span', { 'class': 'nx-ap-updbtns' }, [ updBtn, updInstall ]) ]),
 			updates,
 			missing
 		])
@@ -715,7 +718,7 @@ function build() {
 				desc: _('Shown in the menu and on the login page in place of the OpenWrt mark. PNG, JPEG or WebP; a square picture looks best.', 'neodrics'),
 				extra: [ input, preview, err ] }),
 			group(_('Language', 'neodrics'), () => E('div', { 'class': 'fs-ap-bgrow' }, [ lang, more ]), {
-				desc: _('For the whole router. More languages come as small add-ons named luci-i18n-base-…', 'neodrics'),
+				desc: _('For the whole router. Each language is a small add-on, for example luci-i18n-base-hi for Hindi.', 'neodrics'),
 				extra: [ langErr ] })
 		]);
 	})();
