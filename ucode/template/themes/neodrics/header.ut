@@ -25,6 +25,13 @@
 	   lives here to fall out of step. `uci` is the cursor dispatcher.uc builds per request; a
 	   second one here would allocate one per page render. */
 	const fs_defaults = uci.get_all('neodrics', 'settings') ?? {};
+	/* The languages LuCI has installed, for the quick switch beside the light/dark buttons. English is
+	   built in and never listed there; the switch shows only when there is a second language. */
+	const nx_lang = uci.get('luci', 'main', 'lang') ?? 'auto';
+	const nx_langs = [];
+	for (let k, v in (uci.get_all('luci', 'languages') ?? {}))
+		if (substr(k, 0, 1) != '.' && k != 'en' && match(k, /^[a-z]{2,3}([_-][A-Za-z]{2,4})?$/))
+			push(nx_langs, [ k, v ]);
 
 	http.prepare_content('text/html; charset=UTF-8');
 -%}
@@ -192,6 +199,15 @@
 				{# Where you are, and the light/dark buttons; filled by nx-side.js #}
 				<div class="nx-top" data-fs-chrome>
 					<nav aria-label="{{ _('You are here') }}"><ol id="nx-crumbs"></ol></nav>
+					{% if (length(nx_langs)): %}
+					<select id="nx-lang" class="nx-lang" aria-label="{{ _('Language') }}" title="{{ _('Language') }}">
+						<option value="auto"{{ nx_lang == 'auto' ? ' selected' : '' }}>{{ _('Automatic') }}</option>
+						<option value="en"{{ nx_lang == 'en' ? ' selected' : '' }}>English</option>
+						{% for (let l in nx_langs): %}
+						<option value="{{ l[0] }}"{{ nx_lang == l[0] ? ' selected' : '' }}>{{ entityencode(striptags(l[1] ?? l[0]), true) }}</option>
+						{% endfor %}
+					</select>
+					{% endif %}
 					<div class="nx-seg nx-icons" id="nx-mode"></div>
 				</div>
 

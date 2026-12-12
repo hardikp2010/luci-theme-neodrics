@@ -94,6 +94,9 @@
 	.fs-contrast-aa-large { color: var(--fs-warn); }
 	.fs-contrast-low { color: var(--fs-danger); }
 
+	.nx-ap-update { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: var(--fs-space-2); }
+	.nx-ap-update small { flex-basis: 100%; color: var(--fs-dim); }
+	.fs-ap-bgprev.nx-ap-logoprev { width: 96px; height: 96px; object-fit: contain; background: var(--fs-panel2); }
 	.fs-ap-bgprev {
 		display: block; width: 100%; max-width: var(--fs-field-max); height: 84px; object-fit: cover;
 		border: var(--fs-hairline); border-radius: var(--fs-radius);

@@ -6,14 +6,18 @@
 'require nx-router as router';
 'require nx-assets as assets';
 'require nx-version as ver';
+'require nx-side as side';
+'require uci';
+'require fs';
 
 /* System -> Neodrics, dispatched by menu.d: the DOM that presents the axes. It owns no preference:
  * nx-prefs.js and nx-axes.js hold the axes and nx-version.js the version string. The controls live in
  * the view itself, not in a module it requires: the loader fetches a required module only after the
  * view arrives, one more round trip before the page could draw.
  *
- * The version line makes no request and must not grow one: which version is installed is what this
- * page answers, and which is available is the package manager's question. */
+ * The version line makes no request by itself. "Check for update" asks the router to look, only when the
+ * admin presses it; the router installs only a package signed by the theme's own key
+ * (root/usr/libexec/neodrics-update). */
 
 /* Colour readout. Two questions no stored value answers: what colour a role is right now (the
  * palette's own while the axis is off) and what contrast it lands at. */
@@ -378,6 +382,31 @@ function build() {
 	 * they started 216px right of every other control (measured on the router). They are hidden as
 	 * a group, as stock pages do with a dependent field. The pills are the per-browser switch that
 	 * keeps the Save button honest; Choose/Remove only swap the picture and never touch the axis. */
+	/* Every upload shares one wiring (pick, upload, report, remove) and never move the Wallpaper
+	 * pills, which the user may change mid-upload. The input is cleared on every change so
+	 * re-picking the same file fires `change`; the label is restored in `finally`, or a failed
+	 * upload leaves "Uploading…" standing. */
+	const wireUploader = (u) => {
+		const fail = (e) => { u.err.textContent = String((e && e.message) || e); u.err.hidden = false; };
+		u.choose.addEventListener('click', () => { u.err.hidden = true; u.input.click(); });
+		u.input.addEventListener('change', () => {
+			const f = u.input.files && u.input.files[0];
+			u.input.value = '';
+			if (!f) return;
+			u.err.hidden = true; u.choose.disabled = true;
+			u.choose.textContent = _('Uploading…', 'neodrics');
+			u.upload(f)
+				.then(u.reflect)
+				.catch(fail)
+				.finally(() => { u.choose.disabled = false; u.choose.textContent = u.label; });
+		});
+		u.remove.addEventListener('click', () => {
+			u.err.hidden = true; u.remove.disabled = true;
+			u.drop().then(() => u.reflect('')).catch(fail)
+				.finally(() => { u.remove.disabled = false; });
+		});
+	};
+
 	const REMOVE = _('Remove', 'neodrics');
 	const background = (() => {
 		const err = E('div', { 'class': 'fs-ap-err', 'role': 'alert', 'hidden': '' });
@@ -435,31 +464,6 @@ function build() {
 		togglePanel(axes.wallpaper.current());
 
 		const setWallpaper = (v) => { axes.wallpaper.apply(v); refreshSave(); togglePanel(v); };
-
-		/* Both uploads share one wiring (pick, upload, report, remove) and never move the Wallpaper
-		 * pills, which the user may change mid-upload. The input is cleared on every change so
-		 * re-picking the same file fires `change`; the label is restored in `finally`, or a failed
-		 * upload leaves "Uploading…" standing. */
-		const wireUploader = (u) => {
-			const fail = (e) => { u.err.textContent = String((e && e.message) || e); u.err.hidden = false; };
-			u.choose.addEventListener('click', () => { u.err.hidden = true; u.input.click(); });
-			u.input.addEventListener('change', () => {
-				const f = u.input.files && u.input.files[0];
-				u.input.value = '';
-				if (!f) return;
-				u.err.hidden = true; u.choose.disabled = true;
-				u.choose.textContent = _('Uploading…', 'neodrics');
-				u.upload(f)
-					.then(u.reflect)
-					.catch(fail)
-					.finally(() => { u.choose.disabled = false; u.choose.textContent = u.label; });
-			});
-			u.remove.addEventListener('click', () => {
-				u.err.hidden = true; u.remove.disabled = true;
-				u.drop().then(() => u.reflect('')).catch(fail)
-					.finally(() => { u.remove.disabled = false; });
-			});
-		};
 
 		wireUploader({
 			choose: patChoose, remove: patRemove, input: patInput, err: patErr,
@@ -632,6 +636,36 @@ function build() {
 		E('code', {}, [ 'luci-i18n-neodrics-' + lang ])
 	]) : '';
 
+	/* The Update button: the router does the work, so nothing here talks to the internet itself. */
+	const updLine = E('span', { 'class': 'nx-ap-updline', 'role': 'status' });
+	const updRun = (cmd) => fs.exec('/usr/libexec/neodrics-update', [ cmd ]).then((res) => {
+		let out = null;
+		try { out = JSON.parse(res.stdout || ''); } catch (e) { /* stays null */ }
+		if (!out || out.error)
+			return Promise.reject(new Error(out?.error || _('The router gave no answer.', 'neodrics')));
+		return out;
+	});
+	const updBtn = E('button', { 'class': 'btn cbi-button', 'type': 'button' }, [ _('Check for update', 'neodrics') ]);
+	const updInstall = E('button', { 'class': 'btn cbi-button cbi-button-positive', 'type': 'button', 'hidden': '' }, [ _('Install update', 'neodrics') ]);
+	const updSay = (text) => { updLine.textContent = text; };
+	updBtn.addEventListener('click', () => {
+		updBtn.disabled = true; updInstall.hidden = true; updSay(_('Asking for the newest version…', 'neodrics'));
+		updRun('check').then((r) => {
+			updSay(r.update ? _('Version %s is ready to install. You have %s.', 'neodrics').format(r.latest, r.installed)
+				: _('You have the newest version (%s).', 'neodrics').format(r.installed || r.latest));
+			updInstall.hidden = !r.update;
+		}).catch((e) => updSay(e.message)).finally(() => { updBtn.disabled = false; });
+	});
+	updInstall.addEventListener('click', () => {
+		updBtn.disabled = updInstall.disabled = true; updSay(_('Downloading and checking the signature…', 'neodrics'));
+		updRun('install').then((r) => {
+			updSay(_('Updated to %s. The page reloads in a moment.', 'neodrics').format(r.installed || r.latest));
+			window.setTimeout(() => location.reload(), 2500);
+		}).catch((e) => { updSay(e.message); updBtn.disabled = updInstall.disabled = false; });
+	});
+	const updates = E('div', { 'class': 'fs-ap-verrow nx-ap-update' }, [ updBtn, updInstall, updLine,
+		E('small', {}, [ _('Contacts github.com only when you press the button. Only a package signed by Neodrics is installed.', 'neodrics') ]) ]);
+
 	const saving = card(_('Saving', 'neodrics'), [
 		E('p', { 'class': 'fs-ap-lead' }, [ _('Neodrics theme settings apply at once and are stored permanently in this browser.', 'neodrics') ]),
 		E('div', { 'class': 'fs-ap-actrow' }, [ saveBtn, E('span', { 'class': 'fs-ap-actgap', 'aria-hidden': 'true' }), resetSavedBtn, resetBtn ]),
@@ -643,9 +677,48 @@ function build() {
 		]),
 		E('div', { 'class': 'fs-ap-footer' }, [
 			E('div', { 'class': 'fs-ap-verrow' }, [ versionLink, E('a', { 'class': 'fs-ap-version', 'href': ver.MAKER_URL, 'target': '_blank', 'rel': 'noreferrer' }, [ 'by ' + ver.MAKER + ', based on Footstrap' ]) ]),
+			updates,
 			missing
 		])
 	]);
+
+	/* ---- logo and language: what makes the router yours ---- */
+	const general = (() => {
+		const err = E('div', { 'class': 'fs-ap-err', 'role': 'alert', 'hidden': '' });
+		const preview = E('img', { 'class': 'fs-ap-bgprev nx-ap-logoprev', 'alt': '', 'hidden': '' });
+		const input = E('input', { 'type': 'file', 'accept': 'image/png,image/jpeg,image/webp', 'style': 'display:none' });
+		const label = _('Choose picture', 'neodrics');
+		const choose = E('button', { 'class': 'btn cbi-button', 'type': 'button' }, [ label ]);
+		const remove = E('button', { 'class': 'btn cbi-button-remove', 'type': 'button', 'hidden': '' }, [ REMOVE ]);
+		const reflectLogo = (tok) => {
+			if (tok) { preview.src = axes.logo.url(tok); preview.hidden = false; remove.hidden = false; }
+			else { preview.removeAttribute('src'); preview.hidden = true; remove.hidden = true; }
+		};
+		reflectLogo(axes.logo.current());
+		wireUploader({ choose, remove, input, err, label, reflect: reflectLogo, upload: assets.uploadLogo, drop: assets.removeLogo });
+
+		/* The router's language, the same setting as System, Language and Style. */
+		const langErr = E('div', { 'class': 'fs-ap-err', 'role': 'alert', 'hidden': '' });
+		const lang = E('select', { 'class': 'cbi-input-select', 'aria-label': _('Language', 'neodrics'), 'disabled': '' });
+		const more = E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/system/package-manager') + '?query=luci-i18n-base-' }, [ _('Add a language', 'neodrics') ]);
+		uci.load('luci').then(() => {
+			const now = uci.get('luci', 'main', 'lang') || 'auto', all = uci.get('luci', 'languages') || {};
+			const list = [ [ 'auto', _('Same as the browser', 'neodrics') ], [ 'en', 'English' ],
+				...Object.keys(all).filter((k) => k[0] != '.' && k != 'en').map((k) => [ k, String(all[k] || k) ]) ];
+			lang.replaceChildren(...list.map(([ value, text ]) => { const o = E('option', { 'value': value }, [ text ]); o.selected = value == now; return o; }));
+			lang.disabled = false;
+		}).catch(() => { lang.replaceChildren(E('option', {}, [ _('Not allowed for this login', 'neodrics') ])); });
+		lang.addEventListener('change', () => { langErr.hidden = true; side.setLanguage(lang.value).catch((e) => { langErr.textContent = e.message; langErr.hidden = false; }); });
+
+		return pane('general', _('Logo and language', 'neodrics'), [
+			group(_('Logo', 'neodrics'), () => E('div', { 'class': 'fs-ap-bgrow' }, [ choose, remove ]), {
+				desc: _('Shown in the menu and on the login page in place of the OpenWrt mark. PNG, JPEG or WebP; a square picture looks best.', 'neodrics'),
+				extra: [ input, preview, err ] }),
+			group(_('Language', 'neodrics'), () => E('div', { 'class': 'fs-ap-bgrow' }, [ lang, more ]), {
+				desc: _('For the whole router. More languages come as small add-ons named luci-i18n-base-…', 'neodrics'),
+				extra: [ langErr ] })
+		]);
+	})();
 
 	/* LuCI's own tab group, as on every tabbed form: it puts the strip before the panes and keeps
 	 * the open tab for the session. Hidden panes need no refresh on show: watchColours() keeps every
@@ -654,7 +727,8 @@ function build() {
 		scheme,
 		iface,
 		background,
-		pane('colours', _('Colours', 'neodrics'), colourRows)
+		pane('colours', _('Colours', 'neodrics'), colourRows),
+		general
 	]);
 	const page = E('div', { 'class': 'fs-ap' }, [ panes, saving ]);
 	ui.tabs.initTabGroup(panes.childNodes);

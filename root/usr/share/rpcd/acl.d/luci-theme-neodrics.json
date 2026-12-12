@@ -1,6 +1,6 @@
 {
 	"luci-theme-neodrics": {
-		"description": "Neodrics theme settings and device names saved to the router, the login background and pattern uploads, and the Neodrics settings page",
+		"description": "Neodrics theme settings and device names saved to the router, the login background, pattern and logo uploads, the theme update button, and the Neodrics settings page",
 		"read": {
 			"uci": [
 				"neodrics"
@@ -15,7 +15,8 @@
 					"commit"
 				],
 				"file": [
-					"remove"
+					"remove",
+					"exec"
 				]
 			},
 			"uci": [
@@ -32,6 +33,16 @@
 				"/etc/neodrics/pattern.svg": [
 					"write",
 					"remove"
+				],
+				"/etc/neodrics/logo": [
+					"write",
+					"remove"
+				],
+				"/usr/libexec/neodrics-update check": [
+					"exec"
+				],
+				"/usr/libexec/neodrics-update install": [
+					"exec"
 				]
 			}
 		}

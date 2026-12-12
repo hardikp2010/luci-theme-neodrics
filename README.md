@@ -22,6 +22,12 @@ routers behind it, and every device. The look follows [Carbon](https://github.co
 - **Security check**: router login closed to the internet, open ports (forwards and firewall rules), a page without encryption, weak Wi-Fi, UPnP, new devices. It names every open port and where it leads.
 - **Live traffic**, **connection quality**, gauges for the router itself, services.
 - **Tools**: ad blocker, wake a computer, data use, terminal. Each works once its add-on is installed.
+- **Device brands**: an unnamed device shows its maker (Amazon, Samsung, Tenda…), read from its hardware
+  address with a list built into the theme. A phone that makes up its address is shown as such. Nothing is looked up online.
+- **Your own logo** in the menu and on the login page (System, Neodrics, Logo and language).
+- **Language switch** beside the light/dark buttons once a second language is installed, and on the same page.
+- **Update button**: System, Neodrics, Check for update. The router installs only a package signed with the
+  theme's own key. It contacts GitHub only when you press the button.
 - **Simple and Pro menu.** Simple is a short list you can change; Pro is everything.
 - **Change layout**: hide cards on Home or move them. Light, dark or automatic with one click.
 
@@ -40,8 +46,8 @@ Everything from Footstrap stays: palettes, menu on top or at the side, search (p
 | What each network may reach | yes | no | no | no |
 | Own names for devices | yes | no | no | no |
 | Colour palettes, wallpaper, density | yes | no | yes | no |
-| Recognises device brands, own logo, language switch | no | yes | no | no |
-| Update button inside the theme | no | yes | no | no |
+| Recognises device brands, own logo, language switch | yes | yes | no | no |
+| Update button inside the theme, signed packages only | yes | update only | no | no |
 | Works on OpenWrt 23.05 and 24.10 | not tested | yes | see its page | yes |
 
 Compared in December 2026 with what each theme itself brings, without extra apps.
@@ -52,13 +58,15 @@ OpenWrt 25.12 or newer, any router model. Every card is optional: if a router ca
 
 ## Install
 
-Download the `.apk` file from the releases page, copy it to the router's `/tmp`, then:
+Download the `.apk` file from [releases/](releases/), copy it to the router's `/tmp`, then:
 
 ```sh
-apk add --allow-untrusted /tmp/luci-theme-neodrics-0.2.3.apk
+apk add --allow-untrusted /tmp/luci-theme-neodrics-0.3.0.apk
 ```
 
-`--allow-untrusted` is needed because the file is not signed by OpenWrt. Compare its SHA-256 sum first.
+`--allow-untrusted` is needed because the file is not signed by OpenWrt. It is signed by Neodrics; check it with
+`apk --keys-dir DIR verify FILE`, DIR holding [our public key](root/usr/share/neodrics/keys/neodrics-theme.pub.pem).
+Later versions can be installed from the theme itself: System, Neodrics, Check for update.
 
 Your current theme stays active. To switch: System → System → Language and Style → Design → Neodrics.
 To remove it: `apk del luci-theme-neodrics`. The router goes back to the standard theme.
@@ -67,7 +75,11 @@ Optional add-ons: `luci-app-adblock`, `luci-app-wol`, `luci-app-nlbwmon`, `luci-
 
 ## Security
 
-- It opens no port, runs no service of its own and loads nothing from the internet.
+- It opens no port, runs no service of its own and loads nothing from the internet. The one exception is
+  the Update button: when pressed, the router asks GitHub for the newest version and installs it only if
+  its signature matches the key the theme brought. The router may run just `neodrics-update check` and
+  `neodrics-update install`, nothing else (a test proves it).
+- An uploaded logo is redrawn in the browser as a small PNG; SVG is refused, so a logo cannot carry code.
 - Home, Network map and Devices only read. Their permissions are listed in
   [one file](root/usr/share/rpcd/acl.d/luci-mod-neodrics-home.json). They never read Wi-Fi passwords. A test proves both.
 - The one thing they can save is the names you give, in `/etc/config/neodrics` on the router.

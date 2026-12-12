@@ -25,3 +25,6 @@ Ideas for what Home should tell came from the dashboards of OPNsense and pfSense
 Design review: apple-design-skill, by Peilin Wu and contributors, MIT License
     https://github.com/dickwu/apple-design-skill
     Used as a checklist for text size, touch size, contrast and the order of Home. Nothing from it is included.
+
+Device brands: made by dev/make-brands.py from the IEEE MA-L public register of hardware address
+prefixes (https://standards-oui.ieee.org/), as shipped by Debian's ieee-data package.

@@ -1,6 +1,7 @@
 'use strict';
 'require baseclass';
 'require ui';
+'require rpc';
 'require nx-menutree as tree';
 'require nx-prefs as prefs';
 
@@ -126,6 +127,24 @@ function drawMode() {
 			[ 'dark', _('Dark'), glyph('M20 14A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10') ] ], prefs.currentMode(), (value) => { prefs.applyMode(value); drawMode(); });
 }
 
+/* LuCI's language, for the whole router: the same setting as System, Language and Style. */
+const LANG_RE = /^(auto|[a-z]{2,3}([_-][A-Za-z]{2,4})?)$/;
+const callSet = rpc.declare({ object: 'uci', method: 'set', params: [ 'config', 'section', 'values' ], reject: true });
+const callCommit = rpc.declare({ object: 'uci', method: 'commit', params: [ 'config' ], reject: true });
+function setLanguage(code) {
+	if (!LANG_RE.test(code))
+		return Promise.reject(new Error(_('Unknown language')));
+	return callSet('luci', 'main', { lang: code }).then(() => callCommit('luci')).then(() => location.reload());
+}
+
+function wireLanguage() {
+	const sel = document.getElementById('nx-lang');
+	if (sel && !sel.dataset.wired) {
+		sel.dataset.wired = '1';
+		sel.addEventListener('change', () => setLanguage(sel.value).catch((e) => ui.addNotification(null, E('p', {}, [ _('Could not change the language: %s').format(e.message) ]), 'error')));
+	}
+}
+
 function crumbs() {
 	const into = document.getElementById('nx-crumbs'), segs = L.env.dispatchpath || [], names = [];
 	for (let i = 2; i <= segs.length; i++) {
@@ -137,12 +156,13 @@ function crumbs() {
 }
 
 return baseclass.extend({
-	menu, crumbs, drawMode,
+	menu, crumbs, drawMode, setLanguage,
 	/* `again` redraws the chrome; needed when the side menu turns into the phone bar and back */
 	wire(again) {
 		_again = again;
 		let was = vertical();
 		new MutationObserver(() => { names(); if (vertical() != was) { was = vertical(); again(); } }).observe(document.documentElement, { attributes: true, attributeFilter: [ 'data-sb', 'data-rail' ] });
 		drawMode();
+		wireLanguage();
 	}
 });

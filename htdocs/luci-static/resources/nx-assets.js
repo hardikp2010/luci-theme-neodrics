@@ -171,14 +171,14 @@ function _removeServed(path) {
 }
 /* Re-encode to a bounded JPEG: only decoded pixels survive (no EXIF). A throw inside onload would
  * leave the promise pending. */
-function _downscale(file) {
+function _downscale(file, maxSide, type, quality) {
 	return new Promise((resolve, reject) => {
 		const url = URL.createObjectURL(file);
 		const img = new Image();
 		img.onload = () => {
 			URL.revokeObjectURL(url);
 			try {
-				const scale = Math.min(1, BG_MAX_SIDE / Math.max(img.width, img.height));
+				const scale = Math.min(1, (maxSide || BG_MAX_SIDE) / Math.max(img.width, img.height));
 				const w = Math.max(1, Math.round(img.width * scale));
 				const h = Math.max(1, Math.round(img.height * scale));
 				const cv = document.createElement('canvas');
@@ -187,7 +187,7 @@ function _downscale(file) {
 				if (!ctx) throw new Error('no 2d context');
 				ctx.drawImage(img, 0, 0, w, h);
 				cv.toBlob((blob) => blob ? resolve(blob) : reject(new Error(MSG_BAD_IMAGE)),
-					'image/jpeg', BG_QUALITY);
+					type || 'image/jpeg', quality || BG_QUALITY);
 			} catch (e) { reject(new Error(MSG_BAD_IMAGE)); }
 		};
 		img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(_('That file is not a readable image.', 'neodrics'))); };
@@ -282,10 +282,27 @@ const LOGIN_BG = assetAxis({
 	}
 });
 
+/* The logo: redrawn as a small PNG, which keeps a transparent background. SVG is refused, not cleaned:
+ * a logo needs none of what it could carry, and a raster cannot run anything. */
+const LOGO_PATH = '/etc/neodrics/logo';			/* cgi-upload target; the ACL grants exactly this */
+const LOGO_SIDE = 256;
+const LOGO = assetAxis({
+	path: LOGO_PATH, filename: 'logo', field: 'logo',
+	apply: (tok) => axes.logo.apply(tok),
+	prepare: (file) => {
+		if (!(/^image\/(png|jpeg|webp|gif|avif|bmp)$/i).test(file.type || ''))
+			return Promise.reject(new Error(_('Please choose a PNG, JPEG or WebP picture.', 'neodrics')));
+		if (file.size > BG_SRC_MAX)
+			return Promise.reject(new Error(_('That image is too large.', 'neodrics')));
+		return _downscale(file, LOGO_SIDE, 'image/png');
+	}
+});
 
 return baseclass.extend({
 	uploadPattern: PATTERN.upload,
 	removePattern: PATTERN.remove,
 	uploadLoginBg: LOGIN_BG.upload,
 	removeLoginBg: LOGIN_BG.remove,
+	uploadLogo: LOGO.upload,
+	removeLogo: LOGO.remove,
 });

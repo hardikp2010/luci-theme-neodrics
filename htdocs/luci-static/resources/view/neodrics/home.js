@@ -507,7 +507,7 @@ return view.extend({
 			out.push(missing(_('Ad blocker'), _('Blocks ads for every device on your networks.'), 'luci-app-adblock'));
 
 		if (net.has('services/wol')) {
-			const targets = uci.sections('luci-wol', 'wol-target').filter((t) => t.mac);
+			const targets = [ ...uci.sections('luci-wol', 'target'), ...uci.sections('luci-wol', 'wol-target') ].filter((t) => t.mac);
 			out.push(tool(_('Wake a computer'), [ targets.length ? _('Switch on a computer that is asleep or off.') : _('Add your servers once, then start them from here.') ], [
 				...targets.map((t) => E('button', { 'class': 'btn cbi-button', 'click': ui.createHandlerFn(this, 'wake', t) }, [ t.name || t.mac ])),
 				open(targets.length ? _('Edit list') : _('Add a computer'), 'services/wol')

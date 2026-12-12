@@ -2,6 +2,7 @@
 # Builds dist/luci-theme-neodrics-<version>.apk for OpenWrt 25.12 and newer. The package is the same for every
 # router model (it holds no compiled code). Usage: dev/build-package.sh [version]
 # Follows the steps of our Makefile, which does the same inside OpenWrt's own build system.
+# SIGN_KEY=/path/to/private.pem signs it for the Update button (dev/release.sh); the key never goes in the repo.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 NAME=luci-theme-neodrics; VER=${1:-$(cat VERSION)}; REL=25.12.6
@@ -19,7 +20,7 @@ for s in mangle-tokens mangle-classes; do sh $s.sh $B/htdocs/luci-static/neodric
 sh strip-build.sh templates $B/ucode; sh strip-build.sh shell $B/root; sh strip-build.sh assets $B/htdocs/luci-static/neodrics
 sed -i "s/const FS_VERSION *= *'[^']*'/const FS_VERSION = '$VER'/" $B/htdocs/luci-static/resources/nx-version.js
 cp -r $B/htdocs/. $F/www/; cp -r $B/root/. $F/; cp -r $B/ucode/. $F/usr/share/ucode/luci/
-find $F -type d -exec chmod 755 {} +; find $F -type f -exec chmod 644 {} +; chmod 755 $F/www/cgi-bin/* $F/etc/uci-defaults/*
+find $F -type d -exec chmod 755 {} +; find $F -type f -exec chmod 644 {} +; chmod 755 $F/www/cgi-bin/* $F/etc/uci-defaults/* $F/usr/libexec/neodrics-update
 M=$F/lib/apk/packages; mkdir -p $M
 echo /etc/config/neodrics > $M/$NAME.conffiles
 echo "/etc/config/neodrics $(sha256sum $F/etc/config/neodrics | cut -d' ' -f1)" > $M/$NAME.conffiles_static
@@ -37,5 +38,6 @@ OUT=dist/$NAME-$VER.apk
 unshare --map-root-user $APK mkpkg --info "name:$NAME" --info "version:$VER" --info "arch:noarch" --info "license:Apache-2.0" \
 	--info "description:Neodrics theme for OpenWrt, based on Footstrap: live Home page, devices, security check, tools" \
 	--info "maintainer:Neodrics Technologies" --info "url:https://neodrics.com" --info "origin:$NAME" --info "depends:libc luci-base" \
-	$(for s in post-install post-upgrade pre-deinstall post-deinstall; do echo --script $s:$W/$s; done) --files $F --output $OUT
+	$(for s in post-install post-upgrade pre-deinstall post-deinstall; do echo --script $s:$W/$s; done) \
+	${SIGN_KEY:+--sign-key "$SIGN_KEY"} --files $F --output $OUT
 ( cd dist && sha256sum $NAME-$VER.apk > $NAME-$VER.apk.sha256 ); ls -l $OUT

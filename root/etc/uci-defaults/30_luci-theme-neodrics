@@ -27,12 +27,13 @@ fi
 # The pattern is NOT symlinked: an SVG opened through a same-origin URL runs as a script with the
 # admin's session (OpenWrt forum 251930). cgi-bin/luci-theme-neodrics-pattern serves it under CSP
 # 'none' + sandbox + nosniff, which uhttpd cannot attach to a static file.
-# The login background stays a symlink: its extension-less name makes uhttpd answer
+# The login background and the logo stay symlinks: its extension-less name makes uhttpd answer
 # application/octet-stream, so a direct open downloads instead of rendering. The canvas re-encode in
 # nx-assets.js is compression, not a boundary.
 mkdir -p /etc/neodrics
 if [ -d /www/luci-static/neodrics ]; then
 	ln -sf /etc/neodrics/login-bg /www/luci-static/neodrics/bg
+	ln -sf /etc/neodrics/logo /www/luci-static/neodrics/logo
 	ln -sfn /etc/neodrics/fonts /www/luci-static/neodrics/fonts
 fi
 # Remove a pre-0.14.11 install's stale pattern symlink (a reported security hole); `-L` only, never a

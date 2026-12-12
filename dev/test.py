@@ -5,7 +5,8 @@
  3 Home says so when the internet is down, and still opens when the router's services do not answer
  4 Home, Network map and Devices only read from the router: no Wi-Fi scan, no change of settings
  5 ui: menu, warnings, map cost, touch sizes, keyboard, large text; access: the rights, with and without login
- 6 no page loads anything from outside the router; nothing scrolls sideways on a phone"""
+ 6 no page loads anything from outside the router; nothing scrolls sideways on a phone
+ 7 extras: device brands, own logo, language switch, update signature"""
 import asyncio, json, os, random, re, subprocess, sys, tempfile, urllib.request, urllib.error, websockets
 HOST = 'http://127.0.0.1:8088'; BASE = HOST + '/cgi-bin/luci/'
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.testrouter', 'root'); PORT = random.randint(20000, 40000)
@@ -284,6 +285,62 @@ async def main():
                     await pg.js("document.documentElement.style.setProperty('font-size', '200%', 'important')"); await asyncio.sleep(1)
                     after = await pg.js("parseFloat(getComputedStyle(document.querySelector('.nx-home .nx-mono')).fontSize)"); wide = await pg.js("document.documentElement.scrollWidth - innerWidth")
                     check(after > before * 1.9 and wide <= 0, f'{path}: text can be made twice as large', f'{before} -> {after}, sideways {wide}')
+            if 'extras' in WHAT:
+                # brands, own logo, language switch, update signature
+                restart(); await pg.size(1300, 850); await pg.login()
+                got = await pg.js("L.require('nx-brands').then(b => [ '44:6D:7F:00:00:01', '2E:00:00:00:00:01', 'c8-3a-35-00-00-02', '00:00:00:00:00:01', 'junk' ].map(b.of))")
+                check(got == ['Amazon', 'private', 'Tenda', '', ''], 'brands: a maker, a made-up address, an unknown one', str(got))
+                await pg.open('admin/devices', 4000); text = await pg.js("document.querySelector('.nx-home').textContent")
+                check('Device with a private address' in text and 'Unnamed device' not in text, 'brands: Devices names an unnamed device by what is known', text[:200])
+                tok = await pg.js("""(async () => { const a = await L.require('nx-assets'), c = document.createElement('canvas'); c.width = 600; c.height = 300;
+                    const x = c.getContext('2d'); x.fillStyle = '#c00'; x.fillRect(0, 0, 600, 300); const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+                    return a.uploadLogo(new File([ blob ], 'logo.png', { type: 'image/png' })); })()""")
+                saved, logo = open(f'{ROOT}/etc/config/neodrics').read(), f'{ROOT}/etc/neodrics/logo'
+                check(bool(tok) and f"option logo '{tok}'" in saved and os.path.exists(logo), 'logo: the upload is saved on the router', str(tok))
+                if os.path.exists(logo):
+                    from PIL import Image
+                    im = Image.open(logo); check(im.format == 'PNG' and max(im.size) == 256, 'logo: redrawn as a small PNG', f'{im.format} {im.size}')
+                await pg.open('admin/home', 3000)
+                bg = await pg.js("document.documentElement.hasAttribute('data-nx-logo') && getComputedStyle(document.querySelector('svg[viewBox=\"-9 -1 100 100\"]').parentElement).backgroundImage")
+                check(bool(bg) and f'logo?v={tok}' in bg, 'logo: shown in the menu', str(bg))
+                served = urllib.request.urlopen(f'{HOST}/luci-static/neodrics/logo?v={tok}')
+                check(served.status == 200 and served.read(8)[1:4] == b'PNG', 'logo: served to the browser')
+                try: login = urllib.request.urlopen(BASE).read().decode()
+                except urllib.error.HTTPError as e: login = e.read().decode()
+                check(f'logo:"{tok}"' in login, 'logo: the login page gets it too', str(re.findall(r'__fsSD[^<]{0,300}', login)[:1]))
+                bad = await pg.js("""(async () => { const a = await L.require('nx-assets'); try { await a.uploadLogo(new File([ '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>' ], 'x.svg', { type: 'image/svg+xml' })); return 'taken'; } catch (e) { return e.message; } })()""")
+                check(bad != 'taken' and 'PNG' in str(bad), 'logo: an SVG is refused', str(bad))
+                await pg.js("L.require('nx-assets').then((a) => a.removeLogo())"); await asyncio.sleep(1)
+                check(not os.path.exists(logo) and 'option logo' not in open(f'{ROOT}/etc/config/neodrics').read(), 'logo: Remove takes it off the router')
+                lc = f'{ROOT}/etc/config/luci'; plain = open(lc).read()
+                open(lc, 'w').write(plain.replace("config internal 'languages'\n", "config internal 'languages'\n\toption hi 'Hindi'\n", 1))
+                await pg.open('admin/home', 3000)
+                opts = await pg.js("[...document.querySelectorAll('#nx-lang option')].map((o) => o.value)")
+                check(opts == ['auto', 'en', 'hi'], 'language: the switch lists the installed languages', str(opts))
+                await pg.js("L.require('nx-side').then((s) => { s.setLanguage('hi'); })"); await asyncio.sleep(3)
+                check("option lang 'hi'" in open(lc).read(), 'language: a choice is saved for the router')
+                bad = await pg.js("L.require('nx-side').then((s) => s.setLanguage('en; reboot').then(() => 'taken', (e) => e.message))")
+                check(bad != 'taken', 'language: a made-up code is refused', str(bad))
+                open(lc, 'w').write(plain); await pg.open('admin/home', 3000)
+                check(not await pg.js("!!document.getElementById('nx-lang')"), 'language: no switch while English is the only language')
+                # the update check trusts only packages signed with the theme's key
+                rel = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'releases')
+                apk = sorted(f for f in os.listdir(rel) if f.endswith('.apk')) if os.path.isdir(rel) else []
+                def verify(path):
+                    import shutil; shutil.copy(path, f'{ROOT}/root/v.apk')
+                    r = subprocess.run(['bwrap', '--unshare-user', '--uid', '0', '--gid', '0', '--bind', ROOT, '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp',
+                                        '/usr/bin/apk', '--keys-dir', '/usr/share/neodrics/keys', 'verify', '/root/v.apk'], capture_output=True); os.remove(f'{ROOT}/root/v.apk'); return r.returncode
+                if apk:
+                    check(verify(os.path.join(rel, apk[-1])) == 0, 'update: the released package passes the signature check')
+                stranger = os.path.join(os.path.dirname(ROOT), 'stranger')
+                os.makedirs(stranger + '/f/usr/share/x', exist_ok=True); open(stranger + '/f/usr/share/x/a', 'w').write('x')
+                subprocess.run(['openssl', 'ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', stranger + '/k.pem'], check=True)
+                sdk = [d for d in os.listdir(os.path.join(os.path.dirname(ROOT), 'sdk')) if os.path.isdir(os.path.join(os.path.dirname(ROOT), 'sdk', d))][0]
+                host_apk = os.path.join(os.path.dirname(ROOT), 'sdk', sdk, 'staging_dir', 'host', 'bin', 'apk')
+                for name, sign in (('unsigned', []), ('signed by another key', ['--sign-key', stranger + '/k.pem'])):
+                    subprocess.run(['unshare', '--map-root-user', host_apk, 'mkpkg', '--info', 'name:luci-theme-neodrics', '--info', 'version:9.9.9', '--info', 'arch:noarch', '--files', stranger + '/f', *sign, '--output', stranger + '/p.apk'], check=True, capture_output=True)
+                    check(verify(stranger + '/p.apk') != 0, f'update: a package {name} is refused')
+                subprocess.run(['rm', '-rf', stranger])
             if 'access' in WHAT:
                 # the rights this theme hands out, tried for real with and without a login
                 restart(); await pg.size(1300, 850); await pg.login(); sid = await pg.js('L.env.sessionid')
@@ -301,11 +358,15 @@ async def main():
                 check(sorted(cmds) == sorted(['/bin/ping -c 1 -W 2 1.1.1.1', '/bin/ping -c 1 -W 2 8.8.8.8', '/usr/sbin/brctl showmacs *', '/usr/sbin/brctl showstp *', '/sbin/ip -4 neigh show']), 'rights: only the five known commands', str(cmds))
                 check('write' not in acl[0]['luci-mod-neodrics-home'] and acl[1]['luci-theme-neodrics']['write']['uci'] == ['neodrics'], 'rights: may change nothing but its own settings')
                 check(not any('wireless' in json.dumps(x) for x in acl), 'rights: no access to Wi-Fi passwords')
+                runs = [k for k, v in acl[1]['luci-theme-neodrics']['write']['file'].items() if 'exec' in v]
+                check(sorted(runs) == ['/usr/libexec/neodrics-update check', '/usr/libexec/neodrics-update install'], 'rights: the theme may run only its update check and install', str(runs))
+                check(call(none, 'file', 'exec', {'command': '/usr/libexec/neodrics-update', 'params': ['check']}) != 0, 'without login refused: the update check')
+                check(call(sid, 'file', 'exec', {'command': '/usr/libexec/neodrics-update', 'params': ['remove']}) != 0, 'with login: the update tool takes no other command')
                 urls = ['/luci-static/neodrics/cascade.css', '/cgi-bin/luci/admin/home', '/cgi-bin/luci/admin/netmap', '/cgi-bin/luci/admin/devices']
                 def status(u):
                     try: return urllib.request.urlopen(HOST + u).status
                     except urllib.error.HTTPError as e: return e.code
                 check([status(u) for u in urls] == [200, 403, 403, 403], 'pages need a login; the style sheet does not', str([status(u) for u in urls]))
     finally: proc.terminate(); proc.wait(10)
-WHAT = sys.argv[1:] or ['pages', 'home', 'ui', 'access']
+WHAT = sys.argv[1:] or ['pages', 'home', 'ui', 'access', 'extras']
 asyncio.run(main()); print(f'\n{len(fails)} failed' if fails else '\nAll passed'); sys.exit(bool(fails))

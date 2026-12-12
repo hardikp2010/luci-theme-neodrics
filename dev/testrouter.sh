@@ -18,6 +18,7 @@ copy_theme() {
 	cp -r ucode/. "$ROOT/usr/share/ucode/luci/"
 	cp -r root/usr/. "$ROOT/usr/"
 	mkdir -p "$ROOT/etc/neodrics"
+	for f in bg:login-bg logo:logo; do ln -sfn "/etc/neodrics/${f#*:}" "$ROOT/www/luci-static/neodrics/${f%%:*}"; done
 	[ -f "$ROOT/etc/config/neodrics" ] || cp root/etc/config/neodrics "$ROOT/etc/config/"
 }
 copy_mocks() {

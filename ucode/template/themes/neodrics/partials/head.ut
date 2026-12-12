@@ -39,7 +39,7 @@
 	function _sd_token(v) {
 		return (type(v) == 'string' && match(v, /^[a-f0-9]{6,64}$/)) ? v : '';
 	}
-	for (let k in [ 'login_bg', 'pattern' ])
+	for (let k in [ 'login_bg', 'pattern', 'logo' ])
 		if (_sd_token(fs_defaults[k]) != '')
 			_sd[k] = fs_defaults[k];
 	/* The five colour axes hold '' or '0' for off, '1'..'360' for a hue, or '#rrggbb'; the four
@@ -254,6 +254,8 @@
 					   above, so a router defaulting to 'file' shows it here, pre-login included. The token
 					   is whitelisted to hex above. */
 					if (sd.login_bg) prop('--fs-login-bg-url', 'url("/luci-static/neodrics/bg?v=' + sd.login_bg + '")');
+					/* The admin's own logo, in the first paint so the OpenWrt mark never flashes first. */
+					if (sd.logo) { prop('--nx-logo-url', 'url("/luci-static/neodrics/logo?v=' + sd.logo + '")'); root.setAttribute('data-nx-logo', ''); }
 					/* the Tint's strength (default 100% = the designed chroma) */
 					num('tint-strength', 0, 200, 100, '--fs-tint-strength');
 					/* the File photo's scrim opacity; the 74% default lives in the CSS token */

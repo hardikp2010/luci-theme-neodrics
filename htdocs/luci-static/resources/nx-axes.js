@@ -324,7 +324,7 @@ function tokenOk(t) { return BG_TOKEN_RE.test(t); }
 
 /* The pattern and the login-bg photo are the same shape twice: a router-saved cache-bust token,
  * read back through prefs.sd(), that sets or clears one url() custom property. */
-function tokenAsset(sdKey, serve, prop) {
+function tokenAsset(sdKey, serve, prop, attr) {
 	const current = () => {
 		const t = prefs.sd(sdKey);
 		return (typeof t === 'string' && BG_TOKEN_RE.test(t)) ? t : '';
@@ -334,6 +334,8 @@ function tokenAsset(sdKey, serve, prop) {
 		const root = document.documentElement;
 		if (tok) root.style.setProperty(prop, 'url("' + url(tok) + '")');
 		else root.style.removeProperty(prop);
+		/* a flag the CSS can test: a custom property alone cannot hide the mark it replaces */
+		if (attr) root.toggleAttribute(attr, !!tok);
 		prefs.setSD(sdKey, tok || '');
 	};
 	return { current, url, apply };
@@ -345,6 +347,9 @@ const PATTERN = tokenAsset('pattern', '/cgi-bin/luci-theme-neodrics-pattern', '-
 
 /* Plain /www symlink, extension-less, so uhttpd serves it as octet-stream (the uci-default says why). */
 const LOGIN_BG = tokenAsset('login_bg', '/luci-static/neodrics/bg', '--fs-login-bg-url');
+
+/* The admin's own logo in place of the OpenWrt mark, served like LOGIN_BG. */
+const LOGO = tokenAsset('logo', '/luci-static/neodrics/logo', '--nx-logo-url', 'data-nx-logo');
 
 return baseclass.extend({
 	palette: PALETTE,
@@ -374,6 +379,7 @@ return baseclass.extend({
 	submenuOpen: SUBMENU_OPEN,
 	pattern: PATTERN,
 	loginBg: LOGIN_BG,
+	logo: LOGO,
 
 	tokenOk, glassBlocked, glassForcedSolid,
 

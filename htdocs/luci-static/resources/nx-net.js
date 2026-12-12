@@ -4,6 +4,7 @@
 'require fs';
 'require uci';
 'require ui';
+'require nx-brands as brands';
 
 /* nx-net: what the router knows about the whole network, for Home, Network map and Devices.
  *
@@ -128,6 +129,21 @@ function sameBox(a, b) {
 
 function kindOf(name) {
 	return KINDS.find(([ , re ]) => re.test(name || ''))?.[0] || 'device';
+}
+
+/* What to call a device the reader has not named: its own name, else its brand. */
+function label(dev) {
+	if (dev.name)
+		return dev.name;
+	if (dev.brand == 'private')
+		return _('Device with a private address');
+	return dev.brand ? _('%s device').format(dev.brand) : _('Unnamed device');
+}
+
+/* One line on where a device's name comes from, for the list and the Edit window. */
+function brandNote(dev) {
+	return dev.brand == 'private' ? _('Phones and laptops make up an address for each Wi-Fi network. Give it a name to know it again.')
+		: dev.brand ? _('Made by %s, going by its hardware address.').format(dev.brand) : '';
 }
 
 function json(text) {
@@ -403,7 +419,10 @@ function digest(raw) {
 		dev.used = used[dev.mac];
 		dev.place = mark?.place || '';
 		dev.url = mark?.url || '';
+		dev.brand = brands.of(dev.mac);
 		dev.kind = kindOf(mark?.name || dev.name);
+		if (dev.kind == 'device' && !mark?.name)
+			dev.kind = brands.kindOf(dev.brand) || 'device';
 		dev.name = mark?.name || dev.name || '';
 		dev.network = networks.find((n) => dev.ip && inSubnet(dev.ip, n.net)) || networks.find((n) => members(n).includes(seen[dev.mac]?.port || dev.wifi?.ifname));
 		return dev;
@@ -580,14 +599,15 @@ function edit(node, done) {
 	};
 	form.addEventListener('submit', (ev) => { ev.preventDefault(); save(); });
 	/* The title in an array: LuCI reads a bare string as HTML, and a device chooses its own name. */
-	ui.showModal([ _('Edit %s').format(node.name || node.key) ], [ form, E('p', { 'class': 'nx-note nx-mono' }, [ [ node.ip, node.key ].filter((v) => v).join('  ') ]),
+	ui.showModal([ _('Edit %s').format(node.router ? node.name || node.key : label(node)) ], [ form, brandNote(node) ? E('p', { 'class': 'nx-note' }, [ brandNote(node) ]) : '',
+		E('p', { 'class': 'nx-note nx-mono' }, [ [ node.ip, node.key ].filter((v) => v).join('  ') ]),
 		E('div', { 'class': 'right' }, [ E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, [ _('Cancel') ]), ' ',
 			E('button', { 'class': 'btn cbi-button cbi-button-positive important', 'click': ui.createHandlerFn(this, save) }, [ _('Save') ]) ]) ]);
 	form.querySelector('input').focus();
 }
 
 return baseclass.extend({
-	svg, icon, bars, strength, speed, duration, has, ping, fetchAll, fetchSlow, fetchLinks, speeds, edit, rate, firewall, isPrivate,
+	svg, icon, bars, strength, speed, duration, label, brandNote, has, ping, fetchAll, fetchSlow, fetchLinks, speeds, edit, rate, firewall, isPrivate,
 	/* 100.64.0.0/10: the provider shares one internet address between customers */
 	isShared: (ip) => (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./).test(ip || ''),
 	board: () => _board,

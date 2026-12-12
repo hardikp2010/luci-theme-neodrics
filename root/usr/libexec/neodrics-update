@@ -1,0 +1,51 @@
+#!/bin/sh
+# The theme's Update button (System, Neodrics, Check for update). Runs only when the admin presses it.
+#
+#   neodrics-update check     prints {"installed":"…","latest":"…","update":true|false}
+#   neodrics-update install   downloads the newest package, checks its signature, installs it
+#
+# Safe by construction: the one argument is matched against two words, the address is fixed, the
+# version read from it must look like 1.2.3, and the package is installed only after `apk verify`
+# accepts its signature against the key this package brought (/usr/share/neodrics/keys). A file
+# changed on the way or on the server is refused. The rpcd ACL allows exactly these two command lines.
+
+BASE=https://raw.githubusercontent.com/hardikp2010/luci-theme-neodrics/main/releases
+KEYS=/usr/share/neodrics/keys
+NAME=luci-theme-neodrics
+DIR=/tmp/neodrics-update
+
+fail() { printf '{"error":"%s"}\n' "$1"; rm -rf "$DIR"; exit 1; }
+
+installed() { apk list -I "$NAME" 2>/dev/null | sed -n "s/^$NAME-\([0-9][0-9.]*\) .*/\1/p" | head -n1; }
+
+latest() {
+	v=$(uclient-fetch -q -T 20 -O - "$BASE/latest" 2>/dev/null | head -n1 | tr -d '\r\n ')
+	case "$v" in
+		*[!0-9.]*|'') return 1 ;;
+	esac
+	echo "$v" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' && echo "$v"
+}
+
+case "$1" in
+check)
+	have=$(installed); new=$(latest) || fail "Could not reach the update server."
+	[ -n "$new" ] || fail "Could not reach the update server."
+	up=false; [ -n "$have" ] && [ "$(apk version -t "$have" "$new")" = "<" ] && up=true
+	printf '{"installed":"%s","latest":"%s","update":%s}\n' "$have" "$new" "$up"
+	;;
+install)
+	have=$(installed); new=$(latest) || fail "Could not reach the update server."
+	[ -n "$new" ] || fail "Could not reach the update server."
+	[ -n "$have" ] && [ "$(apk version -t "$have" "$new")" != "<" ] && fail "This is already the newest version."
+	rm -rf "$DIR"; mkdir -p "$DIR" || fail "No room in /tmp."
+	file="$DIR/$NAME-$new.apk"
+	uclient-fetch -q -T 60 -O "$file" "$BASE/$NAME-$new.apk" 2>/dev/null || fail "The download failed."
+	apk --keys-dir "$KEYS" verify "$file" >/dev/null 2>&1 || fail "The download is not signed by Neodrics. Nothing was installed."
+	apk add --allow-untrusted --no-network "$file" >"$DIR/log" 2>&1 || fail "The package manager refused the update. Nothing was changed."
+	rm -rf "$DIR"
+	printf '{"installed":"%s","latest":"%s","update":false,"done":true}\n' "$(installed)" "$new"
+	;;
+*)
+	fail "Unknown command."
+	;;
+esac

@@ -43,7 +43,7 @@ function create({ full, onPick, onChange }) {
 	const own = (node) => node.url ? E('a', { 'href': node.url, 'target': '_blank', 'rel': 'noreferrer noopener' }, [ _('Open settings') ]) : '';
 	const how = (d) => !d.online ? _('Not connected') : d.wifi ? '%s, %s, %d dBm'.format(net.strength(d.wifi.signal)[1], d.wifi.band, d.wifi.signal) : d.port ? _('Cable, %s').format(d.port.toUpperCase()) : null;
 	const people = (list) => !full || !list.length ? '' : E('ul', { 'class': 'nx-people' }, list.map((d) => {
-		const name = d.name || d.ip || _('Unnamed device'), words = [ d.ip, how(d) ].filter((v) => v).join(', ');
+		const name = d.name || (d.brand && d.brand != 'private' ? net.label(d) : d.ip) || net.label(d), words = [ d.ip, how(d) ].filter((v) => v).join(', ');
 		return E('li', { 'class': d.online ? '' : 'off' }, [
 			E('button', { 'type': 'button', 'data-key': 'dev' + d.key, 'title': words, 'aria-label': [ name, words ].filter((v) => v).join(', '), 'click': () => net.edit(d, onChange) }, [
 				net.icon(d.kind), E('span', {}, [ name ]),
