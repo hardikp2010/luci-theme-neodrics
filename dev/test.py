@@ -213,6 +213,13 @@ async def main():
                 check('UPnP is on' in text and 'No ports' not in text, 'Security check: with UPnP on, never "no ports are opened"', text)
                 for f in (init, link, conf): os.remove(f)
                 open(fw, 'w').write(stock)
+                # the ad blocker loads its list and exits: its own report, not a running process, says "On"
+                init, link = f'{ROOT}/etc/init.d/adblock', f'{ROOT}/etc/rc.d/S30adblock'
+                open(init, 'w').write('#!/bin/sh /etc/rc.common\nSTART=30\n'); os.chmod(init, 0o755); os.symlink('../init.d/adblock', link)
+                await pg.open('admin/home', 4000)
+                ads = await pg.js("[...document.querySelectorAll('.nx-checks li')].find(li => /Ad blocker/.test(li.textContent))?.textContent || ''")
+                check('On' in ads and 'Stopped' not in ads, 'Services: the ad blocker shows On when its report says enabled', ads)
+                for f in (init, link): os.remove(f)
                 # an answer that comes after the page was left must not start the moving dots again
                 await pg.open('admin/home', 8000)
                 late = await pg.js("""(async () => { const map = await L.require('nx-map'), net = await L.require('nx-net'), d = await net.fetchAll(), t = map.create({}); const before = document.getAnimations().length;

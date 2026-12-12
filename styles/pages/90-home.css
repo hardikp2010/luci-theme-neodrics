@@ -155,6 +155,9 @@
 	.nx-nodehead > div { min-width: 0; flex: 1; }
 	.nx-nodehead b { display: block; font-size: calc(14 * var(--nx-u)); line-height: 1.3; overflow-wrap: anywhere; }
 	.nx-nodehead small { display: block; color: var(--fs-dim); font-size: calc(12 * var(--nx-u)); }
+	/* The device count moves under the address when both do not fit, so the address is never cut. */
+	.nx-netnode .nx-nodehead { flex-wrap: wrap; row-gap: 8px; }
+	.nx-netnode .nx-nodehead > div { flex: 1 0 auto; min-width: min(100%, max-content); }
 	.nx-self { border: 2px solid var(--fs-accent); }
 	.nx-self .nx-tile { background: var(--fs-accent); color: var(--fs-on-accent); }
 	.nx-internet.good .nx-tile { background: var(--fs-good-fill); }
@@ -242,6 +245,10 @@
 	.nx-field input[aria-invalid] { border-color: var(--fs-danger); }
 	.nx-field small { display: block; margin-top: 4px; color: var(--fs-dim); font-size: calc(12 * var(--nx-u)); }
 
+	/* Four columns on a mid-size screen leave a linked router's box narrow: its name gets the icon's room. */
+	@container fs-view (900px < width <= 1180px) {
+		.nx-box .nx-tile { display: none; }
+	}
 	@container fs-view (max-width: 900px) {
 		.nx-topo { grid-template-columns: minmax(0, 1fr); gap: 30px; }
 		.nx-branches { padding-inline-start: 22px; }

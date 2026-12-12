@@ -32,6 +32,8 @@ const SERVICES = {
 	sysntpd: _('Clock'), dropbear: _('Remote login (SSH)'), nlbwmon: _('Data use counter'), ttyd: _('Terminal'), miniupnpd: _('Automatic port opening (UPnP)'),
 	openvpn: 'OpenVPN', sqm: _('Traffic shaping (SQM)')
 };
+/* "running" is the nightly list update: the old list keeps blocking meanwhile. */
+const ADS_ON = [ 'enabled', 'running' ];
 const SHORTCUTS = [
 	[ 'network/wireless', _('Wi-Fi names and passwords') ], [ 'network/dhcp', _('Fixed addresses') ], [ 'network/firewall', _('Firewall and port forwards') ],
 	[ 'system/package-manager', _('Software') ], [ 'system/flash', _('Backup and update') ], [ 'status/logs', _('Logs') ], [ 'system/reboot', _('Restart router') ]
@@ -480,7 +482,9 @@ return view.extend({
 			const s = net.services()[name];
 			/* Some services only set things up and stop; for them "on at start" is the whole answer. */
 			const oneshot = s.running == null || [ 'firewall', 'sqm' ].includes(name);
-			const on = oneshot ? s.enabled : s.running;
+			/* The ad blocker loads its list into the name server and exits: its own report says if it works. */
+			const ads = name == 'adblock' ? this.data.adblock?.adblock_status : null;
+			const on = ads ? ADS_ON.includes(ads) : oneshot ? s.enabled : s.running;
 			return E('li', { 'class': on ? 'good' : s.enabled ? 'warn' : 'off' }, [
 				E('span', { 'class': 'nx-mark', 'aria-hidden': 'true' }, [ on ? '✓' : s.enabled ? '!' : '–' ]),
 				E('span', {}, [ SERVICES[name] ]), E('small', {}, [ on ? _('On') : s.enabled ? _('Stopped') : _('Off') ])
@@ -496,7 +500,7 @@ return view.extend({
 
 		const ads = this.data.adblock;
 		if (net.has('services/adblock'))
-			out.push(tool(_('Ad blocker'), ads?.adblock_status == 'enabled'
+			out.push(tool(_('Ad blocker'), ADS_ON.includes(ads?.adblock_status)
 				? [ E('b', {}, [ ads.blocked_domains ]), ' ', _('ad and tracker addresses blocked') ]
 				: [ _('Not blocking right now.') ], [ open(_('Open ad blocker'), 'services/adblock') ]));
 		else
