@@ -37,6 +37,8 @@ const callDelete = rpc.declare({ object: 'uci', method: 'delete', params: [ 'con
 const callCommit = rpc.declare({ object: 'uci', method: 'commit', params: [ 'config' ], reject: true });
 
 const NS = 'http://www.w3.org/2000/svg';
+/* A Wi-Fi client silent this long, in ms, may be an old entry of a device that moved on. */
+const STALE_MS = 30000;
 const soft = (promise, fallback) => L.resolveDefault(promise, fallback);
 const run = (command, args) => soft(fs.exec(command, args), {}).then((res) => (res.code === 0 && res.stdout) || '');
 
@@ -334,6 +336,11 @@ function digest(raw) {
 		const mac = st.mac.toUpperCase(), link = { signal: st.signal, band: r.band, ssid: r.info.ssid, ifname: r.ifname, rate: Math.max(st.rx?.rate || 0, st.tx?.rate || 0),
 			speed: rate('st' + r.ifname + mac, st.tx?.bytes, st.rx?.bytes) };
 		if (!r.bridgeLink) {
+			/* A device that moved, say a repeater carried to another floor, stays in this radio's list for minutes.
+			 * When it has been silent here and the bridge already hears it elsewhere, the bridge is right. */
+			const at = seen[mac]?.port;
+			if (at && at != r.ifname && st.inactive > STALE_MS)
+				return;
 			wifi[mac] = link;
 			devices[mac] = devices[mac] || { mac, ip: L.toArray(raw.hints[mac]?.ipaddrs)[0], name: raw.hints[mac]?.name };
 			return;

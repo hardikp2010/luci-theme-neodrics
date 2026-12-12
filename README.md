@@ -55,7 +55,7 @@ OpenWrt 25.12 or newer, any router model. Every card is optional: if a router ca
 Download the `.apk` file from the releases page, copy it to the router's `/tmp`, then:
 
 ```sh
-apk add --allow-untrusted /tmp/luci-theme-neodrics-0.2.2.apk
+apk add --allow-untrusted /tmp/luci-theme-neodrics-0.2.3.apk
 ```
 
 `--allow-untrusted` is needed because the file is not signed by OpenWrt. Compare its SHA-256 sum first.

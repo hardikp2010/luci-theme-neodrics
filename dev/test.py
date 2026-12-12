@@ -152,6 +152,10 @@ async def main():
                 flag('broken', False)
                 flag('ap', True); await pg.open('admin/netmap', 5000); text = await pg.js("document.querySelector('.nx-topo').textContent")
                 check('Main router' in text and 'iPhone' in text and 'Lan' in text and not pg.errors, 'access point: shows the main router and its own devices', text + str(pg.errors)); flag('ap', False)
+                # a device carried to another floor stays in the old radio's list for minutes: the bridge table wins
+                where = "(async () => { const net = await L.require('nx-net'); const d = await net.fetchAll(), x = d.devices.find((v) => v.mac == '02:00:00:00:20:05'); return [ !!x?.wifi, x?.via?.mac || '' ]; })()"
+                flag('moved', True); await pg.open('admin/netmap', 4000); got = await pg.js(where); flag('moved', False)
+                check(got and not got[0] and got[1], 'map: a device that moved is shown on its new path, not the old Wi-Fi', str(got))
                 flag('hostile', True); restart(); bad = '<img/src=x/onerror=window.pwned=3>'
                 with open(f'{ROOT}/etc/config/neodrics', 'a') as f: f.write(f"\nconfig node x\n\toption mac 02:00:00:00:77:20\n\toption name '{bad}'\n\toption place '{bad}'\n\toption url 'javascript:window.pwned=4'\n")
                 await pg.login()

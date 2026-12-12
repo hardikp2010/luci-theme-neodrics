@@ -33,7 +33,8 @@ iwinfo.assoclist) case $DEV in
 	phy1-ap1) echo '{"results":[{"mac":"02:00:00:00:20:01","signal":-61,"noise":-92,"rx":{"rate":600000,"mhz":80},"tx":{"rate":600000,"mhz":80}},{"mac":"02:00:00:00:20:02","signal":-70,"noise":-92,"rx":{"rate":300000,"mhz":80},"tx":{"rate":300000,"mhz":80}}]}';;
 	phy1-ap1.sta1) awk -v t="$(cut -d' ' -f1 /proc/uptime)" 'BEGIN{ printf "{\"results\":[{\"mac\":\"06:00:00:00:55:12\",\"signal\":-58,\"noise\":-92,\"rx\":{\"rate\":1201000,\"mhz\":80,\"bytes\":%.0f},\"tx\":{\"rate\":1201000,\"mhz\":80,\"bytes\":%.0f}}]}\n", t*90000+1e7, t*800000+2e7 }';;
 	phy0-ap1.sta1) echo '{"results":[{"mac":"06:00:00:00:55:11","signal":-47,"noise":-90,"rx":{"rate":286000,"mhz":20},"tx":{"rate":286000,"mhz":20}}]}';;
-	phy0-ap1) echo '{"results":[{"mac":"02:00:00:00:77:20","signal":-66,"noise":-90,"rx":{"rate":144000,"mhz":20},"tx":{"rate":144000,"mhz":20}},{"mac":"02:00:00:00:20:03","signal":-82,"noise":-90,"rx":{"rate":19500,"mhz":20},"tx":{"rate":19500,"mhz":20}}]}';;
+	phy0-ap1) [ -e /mock/moved ] && { echo '{"results":[{"mac":"02:00:00:00:20:05","signal":-64,"noise":-90,"inactive":'"${MOVED_MS:-300000}"',"rx":{"rate":1000},"tx":{"rate":1000}}]}'; exit; }
+		echo '{"results":[{"mac":"02:00:00:00:77:20","signal":-66,"noise":-90,"rx":{"rate":144000,"mhz":20},"tx":{"rate":144000,"mhz":20}},{"mac":"02:00:00:00:20:03","signal":-82,"noise":-90,"rx":{"rate":19500,"mhz":20},"tx":{"rate":19500,"mhz":20}}]}';;
 	*) echo '{"results":[]}';; esac;;
 *) echo '{"results":[]}';;
 esac
